@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledogorsk World Editor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><strong>LEDOGORSK<span> / WORLD EDITOR</span></strong><small>Tile map workspace · v0.1</small></header>
+<main>
+<aside>
+<h2>Terrain</h2><div id="palette"></div>
+<h2>Tools</h2>
+<div class="pair"><button id="brush" aria-pressed="true">Brush</button><button id="fill" aria-pressed="false">Fill</button></div>
+<div class="pair"><button id="undo">Undo</button><button id="redo">Redo</button></div>
+<h2>Map dimensions</h2>
+<div class="pair"><label>Width<input id="width" type="number" min="1" max="128" value="24"></label><label>Height<input id="height" type="number" min="1" max="128" value="18"></label></div>
+<button id="resize">Resize map</button><button id="sample">Load example</button>
+<h2>Files</h2>
+<button id="save">Export JSON</button><button id="csv">Export CSV</button>
+<label class="file">Import JSON <input id="open" type="file" accept=".json,application/json"></label>
+</aside>
+<section>
+<div class="bar"><span id="status" role="status">Ready</span><span id="cursor">Move over grid</span></div>
+<div class="viewport"><canvas id="map" aria-label="Tile map grid. Use arrow keys to move; Space to paint." tabindex="0"></canvas></div>
+<p class="hint">Drag to paint · Fill changes connected tiles · Arrow keys and Space for keyboard editing</p>
+</section>
+</main>
+<script src="map-core.js"></script><script src="editor.js"></script>
+</body></html>
