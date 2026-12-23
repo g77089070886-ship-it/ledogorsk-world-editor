@@ -6,7 +6,7 @@
 - Animated weather overlay, object duplication, unused asset removal, object CSV and file-picker save.
 - Bevy chunk terrain and imported geometry/texture pipeline.
 - Cross-platform launcher scripts, safe staged Python updater, bilingual user guide.
-- Added unit tests and release gate checklist. Stable release remains pending browser and Rust/Bevy CI.
+- Added unit tests and release gate checklist. All automated CI checks passed (20 JavaScript tests, 4 updater tests, Chromium smoke test, Rust loader tests, Bevy all-targets compilation). Stable release remains pending manual platform, GPU and performance checks.
 
 
 ## 0.6.0 — development preview (2026-12-23)

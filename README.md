@@ -2,7 +2,7 @@
 
 **Open-source 3D world-building toolkit · v1.0.0-rc.1**
 
-An original, lightweight browser-based editor for independent game developers, with a standalone Rust CSV loader and an Bevy 0.20.1 integration (compilation pending). No proprietary Zombie Yard source code or assets are included.
+An original, lightweight browser-based editor for independent game developers, with a standalone Rust CSV loader and an Bevy 0.20.1 integration (CI compilation passed). No proprietary Zombie Yard source code or assets are included.
 
 ![Actual isometric viewport rendering of the built-in example world](docs/preview.jpg)
 
@@ -58,7 +58,7 @@ Add a camera and lights to your app, or use the supplied viewing example:
 cargo run --manifest-path bevy-plugin/Cargo.toml --example view_world -- /path/to/world.json
 ```
 
-The plugin creates 16×16 terrain mesh chunks with vertex colors, imports stored model geometry and embedded base-color textures, and spawns identifiable placeholder entities for built-in objects. Weather previews are editor-specific. The Bevy crate is pending compilation/CI verification; the former individual tile entities are replaced by chunk entities.
+The plugin creates 16×16 terrain mesh chunks with vertex colors, imports stored model geometry and embedded base-color textures, and spawns identifiable placeholder entities for built-in objects. Weather previews are editor-specific. The Bevy crate passes CI compilation for all targets, including the example; it has not yet been manually run on target hardware; the former individual tile entities are replaced by chunk entities.
 
 ## Development and tests
 
@@ -77,7 +77,7 @@ npx playwright install chromium
 node tools/browser-smoke.cjs
 ```
 
-GitHub Actions defines JavaScript, browser, Rust and Bevy checks. The project is in early development and does not claim download or adoption metrics.
+[GitHub Actions](https://github.com/g77089070886-ship-it/ledogorsk-world-editor/actions/runs/51299531113) passed JavaScript, updater, Chromium browser, Rust loader, and Bevy compilation checks for the candidate. The project is in early development and does not claim download or adoption metrics.
 
 ## Limitations and roadmap
 
