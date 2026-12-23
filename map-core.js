@@ -6,7 +6,7 @@
   "use strict";
   const tiles = Object.freeze(["grass", "road", "water", "forest", "building"]);
   function dimensions(w, h) {
-    if (![w,h].every(n => Number.isInteger(n) && n >= 1 && n <= 128)) throw new Error("Dimensions must be integers from 1 to 128.");
+    if (![w,h].every(n => Number.isInteger(n) && n >= 1 && n <= 256)) throw new Error("Dimensions must be integers from 1 to 256.");
   }
   function create(w=24,h=18) {
     dimensions(w,h);

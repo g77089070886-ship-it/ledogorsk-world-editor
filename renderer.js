@@ -5,8 +5,13 @@ const objColors={tree:"#4e854a",pine:"#315c49",rock:"#a5aba9",house:"#b88461",ca
 function tint(hex,f){const n=parseInt(hex.slice(1),16),c=s=>Math.max(0,Math.min(255,Math.round(((n>>s)&255)*f)));return "rgb("+[c(16),c(8),c(0)].join(",")+")";}
 class EditorRenderer{
  constructor(canvas){this.canvas=canvas;this.ctx=canvas.getContext("2d");this.yaw=-0.72;this.pitch=.70;this.zoom=17;this.cx=12;this.cz=9;this.mode="3d";this.faces=[];this.grid=true;this.gpu=null;this.gpuEnabled=true;this.onInvalidate=null;}
- reset(m){this.cx=m.width/2;this.cz=m.height/2;this.zoom=Math.min(36,Math.max(5,Math.min(this.canvas.width,this.canvas.height)/(Math.max(m.width,m.height)*1.35)));}
+ reset(m){this.cx=m.width/2;this.cz=m.height/2;this.zoom=Math.min(36,Math.max(.5,Math.min(this.canvas.width,this.canvas.height)/(Math.max(m.width,m.height)*1.35)));}
  project(x,y,z){const dx=x-this.cx,dz=z-this.cz,c=Math.cos(this.yaw),s=Math.sin(this.yaw),u=dx*c-dz*s,v=dx*s+dz*c;const pitch=this.mode==="2d"?Math.PI/2:this.pitch;return [this.canvas.width/2+u*this.zoom,this.canvas.height/2+(v*Math.sin(pitch)-y*Math.cos(pitch))*this.zoom,v*Math.cos(pitch)+y*Math.sin(pitch)];}
+ // Conservative screen AABB of a 3D box, including terrain height and neighboring side faces.
+ visibleBox(x0,y0,z0,x1,y1,z1){let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+   for(const x of [x0,x1])for(const y of [y0,y1])for(const z of [z0,z1]){const p=this.project(x,y,z);minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minY=Math.min(minY,p[1]);maxY=Math.max(maxY,p[1]);}
+   return maxX>=-15&&minX<=this.canvas.width+15&&maxY>=-15&&minY<=this.canvas.height+15;
+ }
  poly(verts,color,id,type,light=1,material=null){const p=verts.map(v=>this.project(...v));if(p.every(v=>v[0]<-15)||p.every(v=>v[0]>this.canvas.width+15)||p.every(v=>v[1]<-15)||p.every(v=>v[1]>this.canvas.height+15))return;this.faces.push({p,color,id,type,material,depth:p.reduce((s,a)=>s+a[2],0)/p.length,light});}
  cube(x,y,z,w,h,d,col,id,rotation=0){const c=Math.cos(rotation),s=Math.sin(rotation);const q=(a,b,cc)=>[x+a*c-cc*s,y+b,z+a*s+cc*c];const v=[q(-w/2,0,-d/2),q(w/2,0,-d/2),q(w/2,0,d/2),q(-w/2,0,d/2),q(-w/2,h,-d/2),q(w/2,h,-d/2),q(w/2,h,d/2),q(-w/2,h,d/2)];for(const [ix,l] of [[[4,5,6,7],1],[[0,1,5,4],.74],[[1,2,6,5],.89],[[2,3,7,6],.78],[[3,0,4,7],.62]])this.poly(ix.map(i=>v[i]),col,id,"object",l);}
  cone(x,y,z,r,h,col,id){const top=[x,y+h,z];for(let i=0;i<8;i++){const a=i*Math.PI/4,b=(i+1)*Math.PI/4;this.poly([[x+Math.cos(a)*r,y,z+Math.sin(a)*r],[x+Math.cos(b)*r,y,z+Math.sin(b)*r],top],col,id,"object",.76+.22*Math.cos(a));}}
@@ -22,20 +27,31 @@ class EditorRenderer{
  if(this.modelBudget<=0){this.cube(x,y,z,k,k,k,c,id,r);return;}const v=a.vertices,p=[];for(let i=0;i<v.length;i+=3)p.push([x+k*(v[i]*Math.cos(r)-v[i+2]*Math.sin(r)),y+k*v[i+1],z+k*(v[i]*Math.sin(r)+v[i+2]*Math.cos(r))]);const step=Math.max(3,Math.ceil(a.indices.length/Math.max(3,Math.min(this.modelBudget*3,this.gpuEnabled?24000:9000))/3)*3);let surfaceIndex=0;
  for(let i=0;i<a.indices.length;i+=step){const ix=a.indices.slice(i,i+3);if(ix.length!==3)continue;if(this.modelBudget--<=0)break;while(a.surfaces&&surfaceIndex<a.surfaces.length-1&&i>=a.surfaces[surfaceIndex].start+a.surfaces[surfaceIndex].count)surfaceIndex++;const surface=a.surfaces?.[surfaceIndex];const material=surface?{color:surface.color,texture:surface.texture===null?null:a.textures[surface.texture],uv:ix.map(id=>a.uvs.slice(id*2,id*2+2))}:null;const color=surface?"#"+surface.color.map(n=>Math.round(n*255).toString(16).padStart(2,"0")).join(""):c;this.poly(ix.map(i=>p[i]),color,id,"object",surface?1:.8+(i%7)*.025,material);}}
  }
- draw(m,selected,hover,time=0){const {ctx,canvas}=this;this.faces=[];this.modelBudget=100000;const daylight=Math.max(.2,Math.cos((m.environment.hour-12)*Math.PI/12)*.4+.6)*m.environment.light;const sky=ctx.createLinearGradient(0,0,0,canvas.height);sky.addColorStop(0,tint("#7eafb7",daylight));sky.addColorStop(1,tint("#1b3437",daylight));ctx.fillStyle=sky;ctx.fillRect(0,0,canvas.width,canvas.height);
- for(let z=0;z<m.height;z++)for(let x=0;x<m.width;x++){const i=z*m.width+x,h=this.mode==="2d"?0:m.heights[i],color=palette[m.tiles[i]],id=i;
+ draw(m,selected,hover,time=0){const started=performance.now(),{ctx,canvas}=this;this.faces=[];this.mapSize=[m.width,m.height];this.stats={chunks:0,totalChunks:Math.ceil(m.width/16)*Math.ceil(m.height/16),tiles:0,objects:0,ms:0};this.modelBudget=100000;const daylight=Math.max(.2,Math.cos((m.environment.hour-12)*Math.PI/12)*.4+.6)*m.environment.light;const sky=ctx.createLinearGradient(0,0,0,canvas.height);sky.addColorStop(0,tint("#7eafb7",daylight));sky.addColorStop(1,tint("#1b3437",daylight));ctx.fillStyle=sky;ctx.fillRect(0,0,canvas.width,canvas.height);
+ for(let z0=0;z0<m.height;z0+=16)for(let x0=0;x0<m.width;x0+=16){
+ const x1=Math.min(x0+16,m.width),z1=Math.min(z0+16,m.height);
+ if(!this.visibleBox(x0,this.mode==="2d"?0:-8,z0,x1,this.mode==="2d"?0:24,z1))continue;
+ this.stats.chunks++;this.stats.tiles+=(x1-x0)*(z1-z0);
+ for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++){const i=z*m.width+x,h=this.mode==="2d"?0:m.heights[i],color=palette[m.tiles[i]],id=i;
  if(this.mode==="3d")for(const [nx,nz,edge] of [[x-1,z,[[x,z],[x,z+1]]],[x+1,z,[[x+1,z],[x+1,z+1]]],[x,z-1,[[x,z],[x+1,z]]],[x,z+1,[[x,z+1],[x+1,z+1]]]]){const n=World3D.idx(m,nx,nz),low=n<0?Math.min(-.4,h):m.heights[n];if(low<h-.001){const [[ax,az],[bx,bz]]=edge;this.poly([[ax,low,az],[bx,low,bz],[bx,h,bz],[ax,h,az]],"#665b4b",id,"side",.8);}}
- this.poly([[x,h,z],[x+1,h,z],[x+1,h,z+1],[x,h,z+1]],color,id,"tile",.85+((x*13+z*31)%9)*.018);}
- for(const o of m.objects)this.object(m,o);
+ this.poly([[x,h,z],[x+1,h,z],[x+1,h,z+1],[x,h,z+1]],color,id,"tile",.85+((x*13+z*31)%9)*.018);}}
+ for(const o of m.objects){
+   if(o.kind!=="model"){const y=this.mode==="2d"?0:World3D.height(m,o.x,o.z)+o.y,k=o.scale;
+   if(!this.visibleBox(o.x-k,y,o.z-k,o.x+k,y+(this.mode==="2d"?0:3*k),o.z+k))continue;}
+   this.stats.objects++;this.object(m,o);
+ }
  this.faces.sort((a,b)=>a.depth-b.depth);
+ if(this.gpu?.needsRebuild){this.gpu=null;this.gpuAttempted=false;}
  if(this.gpuEnabled&&!this.gpu&&root.GPUViewport&&!this.gpuAttempted){this.gpuAttempted=true;this.gpu=root.GPUViewport.create(()=>this.onInvalidate?.());}
- let frame=null;if(this.gpuEnabled&&this.gpu){try{frame=this.gpu.render(this.faces,canvas.width,canvas.height,daylight,this.grid,selected,hover);}catch{this.gpu=null;}}
+ let frame=null;if(this.gpuEnabled&&this.gpu){try{frame=this.gpu.render(this.faces,canvas.width,canvas.height,daylight,this.grid&&this.zoom>=4,selected,hover);}catch{this.gpu=null;}}
  this.backend=frame?"WebGL2":"Canvas 2D";
- if(frame)ctx.drawImage(frame,0,0);else for(const f of this.faces){ctx.beginPath();f.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=tint(f.color,Math.max(.22,daylight)*f.light);ctx.fill();const highlighted=(f.type==="object"&&f.id===selected)||(f.type==="tile"&&f.id===hover);if(highlighted||this.grid&&f.type==="tile"){ctx.strokeStyle=highlighted?"#f3d9a0":"#15232936";ctx.lineWidth=highlighted?2:0.65;ctx.stroke();}}
+ if(frame)ctx.drawImage(frame,0,0);else for(const f of this.faces){ctx.beginPath();f.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=tint(f.color,Math.max(.22,daylight)*f.light);ctx.fill();const highlighted=(f.type==="object"&&f.id===selected)||(f.type==="tile"&&f.id===hover);if(highlighted||this.grid&&this.zoom>=4&&f.type==="tile"){ctx.strokeStyle=highlighted?"#f3d9a0":"#15232936";ctx.lineWidth=highlighted?2:0.65;ctx.stroke();}}
  if(m.environment.weather==="fog"){ctx.fillStyle="rgba(196,214,214,.26)";ctx.fillRect(0,0,canvas.width,canvas.height);}
  if(!this.weatherOverlay&&(m.environment.weather==="rain"||m.environment.weather==="snow")){const snow=m.environment.weather==="snow";ctx.strokeStyle=snow?"#e6f2f2b5":"#a3d3e29c";ctx.lineWidth=snow?2:1;ctx.beginPath();for(let i=0;i<130;i++){const speed=snow?.025:.4,x=((i*137.3+time*m.environment.wind*.04)%canvas.width+canvas.width)%canvas.width,y=(i*81.7+time*speed)%canvas.height;ctx.moveTo(x,y);ctx.lineTo(x+m.environment.wind*(snow?3:10),y+(snow?2:13));}ctx.stroke();}
+ this.stats.ms=performance.now()-started;
  }
- pick(x,y,objects=false){function inside(p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
+ pick(x,y,objects=false){
+ if(this.mode==="2d"&&!objects&&this.mapSize){const u=(x-this.canvas.width/2)/this.zoom,v=(y-this.canvas.height/2)/this.zoom,c=Math.cos(this.yaw),s=Math.sin(this.yaw),wx=Math.floor(this.cx+u*c+v*s),wz=Math.floor(this.cz-u*s+v*c),[width,height]=this.mapSize;return wx>=0&&wz>=0&&wx<width&&wz<height?wz*width+wx:null;}function inside(p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
  for(let i=this.faces.length-1;i>=0;i--){const f=this.faces[i];if((objects?f.type==="object":f.type==="tile")&&inside(f.p))return f.id;}return null;}
 }
 root.EditorRenderer=EditorRenderer;

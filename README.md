@@ -1,6 +1,6 @@
 # Ledogorsk World Editor
 
-**Open-source 3D world-building toolkit · v2.0.0-alpha.1**
+**Open-source 3D world-building toolkit · v2.0.0-alpha.2**
 
 An original, lightweight browser-based editor for independent game developers, with a standalone Rust CSV loader and an Bevy 0.20.1 integration (CI compilation passed). No proprietary Zombie Yard source code or assets are included.
 
@@ -16,6 +16,8 @@ An original, lightweight browser-based editor for independent game developers, w
 Controls: left mouse button edits, right-drag rotates, middle/Shift-drag pans, WASD pans, scroll zooms, Ctrl+Z undoes, Ctrl+Y redoes. 2D mode provides a straight overhead view. The object inspector edits coordinates, elevation offset, rotation, and scale. Russian and English UI are available.
 
 ## 2.0 alpha workspace
+
+Alpha 2 extends the maximum map size to 256×256 (65,536 cells) in the editor, classic Rust CSV reader and Bevy JSON parser. The viewport skips off-screen 16×16 terrain chunks and built-in objects, suppresses fine grid lines when zoomed far out, and reports processed chunks and CPU frame time. It still processes all visible tiles in a full-map overview, not indefinite streaming. Circle/square terrain brushes support paint radius, target elevation and deterministic noise. A large built-in demo is available. Large maps require this version or newer; the existing 1.0 parser cannot open dimensions above 128.
 
 - Docked asset catalog with generated geometry previews and search.
 - Scene hierarchy grouped by object kind, with search and editor-only group visibility.
@@ -91,7 +93,7 @@ node tools/browser-smoke.cjs
 
 ## Limitations and roadmap
 
-The WebGL2 backend rasterizes depth-tested surfaces and supported base-color textures; CPU projection and a Canvas fallback remain. This editor is scoped to tile maps up to 128×128. Imported geometry is normalized to editor scale. PBR maps, skeletal animation, external GLTF buffers, photorealistic weather, native installers and infinite-world streaming are outside this release. Browser storage is best-effort; use JSON files as backups. The optional updater extracts a new copy without overwriting your current installation.
+The WebGL2 backend rasterizes depth-tested surfaces and supported base-color textures; CPU projection and a Canvas fallback remain. This editor is scoped to tile maps up to 256×256. Imported geometry is normalized to editor scale. PBR maps, skeletal animation, external GLTF buffers, photorealistic weather, native installers and infinite-world streaming are outside this release. Browser storage is best-effort; use JSON files as backups. The optional updater extracts a new copy without overwriting your current installation.
 
 For detailed controls and update instructions, see [User guide (English/Russian)](docs/USER-GUIDE.md). For validation gates, see [Release checklist](docs/RELEASE-CHECKLIST.md). This **alpha preview** is not a stable release. The 1.0 release checklist below describes the earlier milestone.
 

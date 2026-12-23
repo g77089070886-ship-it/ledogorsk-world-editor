@@ -41,7 +41,7 @@ class GPUViewport{
     const gl=this.canvas.getContext("webgl2",{alpha:true,antialias:true,premultipliedAlpha:false,preserveDrawingBuffer:true});
     if(!gl)throw Error("WebGL2 unavailable");this.gl=gl;this.onReady=onReady;this.images=new Map();
     this.canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();this.lost=true;this.onReady?.();});
-    this.canvas.addEventListener("webglcontextrestored",()=>{this.lost=true;this.onReady?.();});
+    this.canvas.addEventListener("webglcontextrestored",()=>{this.lost=true;this.needsRebuild=true;this.onReady?.();});
     const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
     const p=gl.createProgram(),vs=shader(gl.VERTEX_SHADER,vert),fs=shader(gl.FRAGMENT_SHADER,frag);gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.deleteShader(vs);gl.deleteShader(fs);this.program=p;
     this.buffer=gl.createBuffer();this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);

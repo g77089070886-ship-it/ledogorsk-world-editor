@@ -46,17 +46,35 @@
   }
   function idx(m,x,z){return Number.isInteger(x)&&Number.isInteger(z)&&x>=0&&z>=0&&x<m.width&&z<m.height?z*m.width+x:-1;}
   function height(m,x,z){const i=idx(m,Math.floor(x),Math.floor(z));return i<0?0:m.heights[i];}
-  function sculpt(m,x,z,radius,amount,mode="raise"){
-    if(!finite(radius,0,12)||!finite(amount,0,8)||!["raise","lower","smooth","flatten"].includes(mode))throw Error("Invalid brush.");
-    const center=idx(m,x,z);if(center<0)return 0;const before=[...m.heights];let changed=0;
-    for(let zz=Math.max(0,z-radius|0);zz<=Math.min(m.height-1,z+radius);zz++)for(let xx=Math.max(0,x-radius|0);xx<=Math.min(m.width-1,x+radius);xx++){
-      const d=Math.hypot(xx-x,zz-z);if(d>radius)continue;const i=idx(m,xx,zz), strength=radius===0?1:Math.max(0.15,1-d/(radius+0.01));
-      let next=before[i];
-      if(mode==="raise"||mode==="lower")next+=amount*strength*(mode==="raise"?1:-1);
-      else if(mode==="flatten")next+=(before[center]-next)*Math.min(1,amount*strength);
-      else {const ns=[[xx-1,zz],[xx+1,zz],[xx,zz-1],[xx,zz+1]].map(p=>idx(m,...p)).filter(j=>j>=0);if(ns.length)next+=(ns.reduce((s,j)=>s+before[j],0)/ns.length-next)*Math.min(1,amount*strength);}
-      next=Math.round(clamp(next,-8,24)*100)/100;if(next!==m.heights[i]){m.heights[i]=next;changed++;}
-    }return changed;
+  function brushCells(m,x,z,radius,shape="circle"){
+    if(!Number.isInteger(radius)||!finite(radius,0,24)||!["circle","square"].includes(shape))throw Error("Invalid brush.");
+    if(idx(m,x,z)<0)return [];
+    const cells=[];
+    for(let zz=Math.max(0,z-radius);zz<=Math.min(m.height-1,z+radius);zz++)for(let xx=Math.max(0,x-radius);xx<=Math.min(m.width-1,x+radius);xx++){
+      const d=shape==="square"?Math.max(Math.abs(xx-x),Math.abs(zz-z)):Math.hypot(xx-x,zz-z);
+      if(d<=radius)cells.push({x:xx,z:zz,i:zz*m.width+xx,weight:radius===0?1:Math.max(.15,1-d/(radius+.01))});
+    }return cells;
+  }
+  function paintBrush(m,x,z,radius,tile,shape="circle"){
+    if(!M.tiles.includes(tile))throw Error("Unknown tile.");
+    let changed=0;for(const c of brushCells(m,x,z,radius,shape))if(M.paint(m,c.x,c.z,tile))changed++;return changed;
+  }
+  function sculpt(m,x,z,radius,amount,mode="raise",options={}){
+    if(!finite(amount,0,8)||!["raise","lower","smooth","flatten","level","noise"].includes(mode))throw Error("Invalid brush.");
+    if(mode==="level"&&!finite(options.target,-8,24))throw Error("Invalid target elevation.");
+    const center=idx(m,x,z);if(center<0)return 0;const updates=[];
+    const target=mode==="level"?options.target:m.heights[center];
+    // Compute all changes against the original values, then apply only the touched patch.
+    for(const {x:xx,z:zz,i,weight} of brushCells(m,x,z,radius,options.shape||"circle")){
+      const previous=m.heights[i];let next=previous;
+      if(mode==="raise"||mode==="lower")next+=amount*weight*(mode==="raise"?1:-1);
+      else if(mode==="flatten"||mode==="level")next+=(target-next)*Math.min(1,amount*weight);
+      else if(mode==="noise"){const hash=(Math.imul(xx+1,73856093)^Math.imul(zz+1,19349663)^Math.imul(Number(options.seed)||0,83492791))>>>0;
+        next+=((hash%10009)/5004-1)*amount*weight;}
+      else {const ns=[[xx-1,zz],[xx+1,zz],[xx,zz-1],[xx,zz+1]].map(p=>idx(m,...p)).filter(j=>j>=0);if(ns.length)next+=(ns.reduce((s,j)=>s+m.heights[j],0)/ns.length-next)*Math.min(1,amount*weight);}
+      next=Math.round(clamp(next,-8,24)*100)/100;if(next!==previous)updates.push([i,next]);
+    }
+    for(const [i,v] of updates)m.heights[i]=v;return updates.length;
   }
   function resize(m,w,h){const v=M.resize({...m,version:1},w,h),out=create(w,h);out.tiles=v.tiles;for(let z=0;z<Math.min(h,m.height);z++)for(let x=0;x<Math.min(w,m.width);x++)out.heights[z*w+x]=m.heights[z*m.width+x];out.objects=m.objects.filter(o=>o.x<w&&o.z<h).map(o=>({...o}));out.assets=m.assets.map(a=>({...a,vertices:[...a.vertices],indices:[...a.indices]}));out.environment={...m.environment};out.attribution=m.attribution||"";return out;}
   function id(existing,prefix="obj"){let n=existing.length+1;const set=new Set(existing.map(o=>o.id));while(set.has(prefix+n))n++;return prefix+n;}
@@ -71,5 +89,5 @@
   function objectCsv(m){return ["id,kind,x,y,z,rotation,scale,asset",...m.objects.map(o=>[o.id,o.kind,o.x,o.y,o.z,o.rotation,o.scale,o.asset||""].map(v=>{const t=String(v);return /[",\r\n]/.test(t)?'"'+t.replaceAll('"','""')+'"':t;}).join(","))].join("\n")+"\n";}
   function terrainCsv(m){return ["x,z,tile,height",...m.tiles.map((t,i)=>[i%m.width,Math.floor(i/m.width),t,m.heights[i]].join(","))].join("\n")+"\n";}
   function sample(){const m=create(30,24);hills(m,42,1.5);for(let z=0;z<m.height;z++)for(let x=0;x<m.width;x++){const i=z*m.width+x;if(x===14||z===12){m.tiles[i]="road";m.heights[i]=0;}else if(x<5&&z>9){m.tiles[i]="water";m.heights[i]=-0.5;}else if(x<10&&z<8||x>22&&z>15)m.tiles[i]="forest";}for(const [kind,x,z] of [["house",17,7],["house",19,7],["house",17,16],["car",14.5,10.5],["lamp",13.5,10.5],["lamp",13.5,14.5]])place(m,kind,x,z);populate(m,44,0.35);return m;}
-  return {kinds,weathers,create,validate,idx,height,sculpt,resize,place,populate,hills,csv,terrainCsv,sample,id,clamp,duplicate,removeAsset,historyCopy,objectCsv};
+  return {kinds,weathers,create,validate,idx,height,sculpt,brushCells,paintBrush,resize,place,populate,hills,csv,terrainCsv,sample,id,clamp,duplicate,removeAsset,historyCopy,objectCsv};
 });

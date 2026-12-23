@@ -53,7 +53,7 @@ impl World {
     pub fn from_json(text: &str) -> Result<Self, String> {
         if text.len() > 30_000_000 { return Err("World file exceeds 30 MB".into()); }
         let w: World = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if w.version != 2 || !(1..=128).contains(&w.width) || !(1..=128).contains(&w.height) {
+        if w.version != 2 || !(1..=256).contains(&w.width) || !(1..=256).contains(&w.height) {
             return Err("Invalid version or world dimensions".into());
         }
         let count = (w.width * w.height) as usize;
@@ -263,6 +263,16 @@ mod tests {
         let world = World::from_json(r#"{"version":2,"width":1,"height":1,"tiles":["grass"],"heights":[2.0],"objects":[]}"#).unwrap();
         assert_eq!(world.height_at(0.5,0.5),2.0);
         assert!(LedogorskPlugin::from_world(world, 0.0).is_err());
+    }
+    #[test]
+    fn accepts_extended_map_and_height() {
+        let world = serde_json::json!({"version":2,"width":256,"height":256,
+            "tiles":vec!["grass";65536],"heights":vec![0.0;65536],"objects":[]});
+        let parsed=World::from_json(&world.to_string()).unwrap();
+        assert_eq!(parsed.height_at(255.5,255.5),0.0);
+        let mut invalid=world;
+        invalid["width"]=serde_json::json!(257);
+        assert!(World::from_json(&invalid.to_string()).is_err());
     }
     #[test]
     fn rejects_bad_lengths() {

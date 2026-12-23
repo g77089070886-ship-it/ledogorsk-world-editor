@@ -44,5 +44,18 @@ const [download]=await Promise.all([page.waitForEvent("download"),page.locator("
 await page.locator("#undo").click();await page.locator("#redo").click();await page.waitForTimeout(600);
 await page.reload();await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("объектов"));
 assert.equal(await page.locator("#weather").inputValue(),"snow");await page.locator("#view3").click();
+// Full-size world overview, zoomed culling, brush edit, export and reload
+await page.locator("#largeSample").click();await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("256 × 256"));
+await page.locator("#view2").click();await page.locator("#frame").click();await page.waitForFunction(()=>document.querySelector("#renderStats").textContent.includes("256/256"));
+const overview=await page.locator("#renderStats").innerText();const largeBox=await page.locator("#map").boundingBox();
+await page.mouse.move(largeBox.x+largeBox.width/2,largeBox.y+largeBox.height/2);await page.mouse.wheel(0,-2300);
+await page.waitForFunction(()=>{const m=document.querySelector("#renderStats").textContent.match(/(\d+)\/256/);return m&&Number(m[1])<64;});
+const zoomed=await page.locator("#renderStats").innerText();console.log("LARGE WORLD OVERVIEW:",overview,"ZOOMED:",zoomed);
+await page.locator("#targetHeight").fill("7");await page.locator("#targetHeight").press("Tab");
+await page.locator("#radius").evaluate(e=>{e.value=0;e.dispatchEvent(new Event("input",{bubbles:true}));});
+await page.locator("#strength").evaluate(e=>{e.value=1;e.dispatchEvent(new Event("input",{bubbles:true}));});
+await page.locator('[data-tool="level"]').click();await page.mouse.click(largeBox.x+largeBox.width/2+2,largeBox.y+largeBox.height/2+2);await page.waitForTimeout(200);
+const [largeDownload]=await Promise.all([page.waitForEvent("download"),page.locator("#save").click()]);const large=JSON.parse(fs.readFileSync(await largeDownload.path(),"utf8"));assert.equal(large.tiles.length,65536);assert.equal(large.heights[128*256+128],7);await page.waitForTimeout(800);
+await page.reload();await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("256 × 256"));assert.equal(await page.locator("#width").inputValue(),"256");
 assert.deepEqual(errors,[]);await browser.close();console.log("PASS: 3D render, 2D painting, sculpt, place object, weather, Russian UI, JSON export, undo/redo, autosave/reload; no browser errors.");
 })().catch(e=>{console.error(e);process.exit(1)});

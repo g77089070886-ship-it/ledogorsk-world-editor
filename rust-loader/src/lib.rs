@@ -30,7 +30,7 @@ pub fn parse_csv(input: &str) -> Result<Vec<Tile>, String> {
             Some("water") => Terrain::Water, Some("forest") => Terrain::Forest,
             Some("building") => Terrain::Building, _ => return Err(error()),
         };
-        if parts.next().is_some() || x >= 128 || y >= 128 || !seen.insert((x,y)) { return Err(error()); }
+        if parts.next().is_some() || x >= 256 || y >= 256 || !seen.insert((x,y)) { return Err(error()); }
         result.push(Tile { x,y,terrain });
     }
     Ok(result)
@@ -44,6 +44,11 @@ mod tests {
         let data = parse_csv("x,y,tile\n0,0,grass\n1,2,road\n").unwrap();
         assert_eq!(data[1].terrain, Terrain::Road);
         assert_eq!(data[1].world_xz(2.0), (2.0,4.0));
+    }
+    #[test]
+    fn accepts_extended_coordinates() {
+        assert!(parse_csv("x,y,tile\n255,255,grass\n").is_ok());
+        assert!(parse_csv("x,y,tile\n256,0,grass\n").is_err());
     }
     #[test]
     fn rejects_errors() {
