@@ -1,6 +1,6 @@
 # Ledogorsk World Editor
 
-**Open-source 3D world-building toolkit · v1.0.0-rc.1**
+**Open-source 3D world-building toolkit · v2.0.0-alpha.1**
 
 An original, lightweight browser-based editor for independent game developers, with a standalone Rust CSV loader and an Bevy 0.20.1 integration (CI compilation passed). No proprietary Zombie Yard source code or assets are included.
 
@@ -14,6 +14,16 @@ An original, lightweight browser-based editor for independent game developers, w
 4. Export the project JSON and save it somewhere permanent. No server, user account, or JavaScript packages are required to run the editor.
 
 Controls: left mouse button edits, right-drag rotates, middle/Shift-drag pans, WASD pans, scroll zooms, Ctrl+Z undoes, Ctrl+Y redoes. 2D mode provides a straight overhead view. The object inspector edits coordinates, elevation offset, rotation, and scale. Russian and English UI are available.
+
+## 2.0 alpha workspace
+
+- Docked asset catalog with generated geometry previews and search.
+- Scene hierarchy grouped by object kind, with search and editor-only group visibility.
+- Selected-object names in the existing version 2 JSON format, optional for old maps.
+- Drag handles for axis-constrained movement, yaw rotation and uniform scale; optional snapping.
+- Toggle tool, scene and asset panels independently.
+
+This alpha is developed separately from the 1.0 main branch. Group visibility is a viewport aid and does not affect export. The Bevy loader ignores optional object names; it still consumes v2 worlds.
 
 ## Current features
 
@@ -83,7 +93,7 @@ node tools/browser-smoke.cjs
 
 The WebGL2 backend rasterizes depth-tested surfaces and supported base-color textures; CPU projection and a Canvas fallback remain. This editor is scoped to tile maps up to 128×128. Imported geometry is normalized to editor scale. PBR maps, skeletal animation, external GLTF buffers, photorealistic weather, native installers and infinite-world streaming are outside this release. Browser storage is best-effort; use JSON files as backups. The optional updater extracts a new copy without overwriting your current installation.
 
-For detailed controls and update instructions, see [User guide (English/Russian)](docs/USER-GUIDE.md). For validation gates, see [Release checklist](docs/RELEASE-CHECKLIST.md). This **release candidate** is not a certified stable release.
+For detailed controls and update instructions, see [User guide (English/Russian)](docs/USER-GUIDE.md). For validation gates, see [Release checklist](docs/RELEASE-CHECKLIST.md). This **alpha preview** is not a stable release. The 1.0 release checklist below describes the earlier milestone.
 
 ## License
 

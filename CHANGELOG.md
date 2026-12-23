@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-alpha.1 — development preview
+
+- Reworked workspace, collapsible docks, searchable asset previews, searchable grouped scene hierarchy.
+- Editor-only layer visibility, optional object names, X/Y/Z movement and yaw/scale controls with snapping.
+- Retains map schema v2 and all existing 1.0 features. Larger worlds, physics, lighting upgrades and game/AI integration remain future work.
+
 ## 1.0.0-rc.1 — release candidate
 
 - WebGL2 depth-tested rendering with embedded base-color textures and Canvas fallback.

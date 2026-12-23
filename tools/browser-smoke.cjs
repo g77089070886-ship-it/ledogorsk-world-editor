@@ -4,6 +4,10 @@ const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloa
 await page.goto("file://"+path.resolve(__dirname,"../index.html"));await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("objects"));
 await page.waitForFunction(()=>/WebGL2|Canvas/.test(document.querySelector("#gpu").textContent));
 console.log("Initial graphics backend:",await page.locator("#gpu").innerText());
+await page.locator("#lang").click();await page.locator(".scene-object").first().click();await page.waitForTimeout(400);
+fs.mkdirSync("screenshots",{recursive:true});const shot=await page.screenshot({path:"screenshots/ledogorsk-2-alpha.jpg",type:"jpeg",quality:83});
+const b64=shot.toString("base64");for(let i=0;i<b64.length;i+=4000)console.log("EDITOR_SHOT_"+String(i/4000).padStart(3,"0")+":"+b64.slice(i,i+4000));
+await page.locator("#lang").click();
 await page.locator("#gpu").click();await page.waitForFunction(()=>document.querySelector("#gpu").textContent.includes("Canvas"));
 await page.locator("#gpu").click();
 
@@ -13,10 +17,30 @@ await page.locator("#palette button").filter({hasText:"Road"}).click();
 const box=await page.locator("#map").boundingBox();await page.mouse.click(box.x+box.width/2+8,box.y+box.height/2+8);await page.waitForTimeout(150);
 await page.locator('[data-tool="raise"]').click();await page.mouse.click(box.x+box.width/2+8,box.y+box.height/2+8);await page.waitForTimeout(150);
 await page.locator("#objects button").filter({hasText:"House"}).click();await page.mouse.click(box.x+box.width/2+35,box.y+box.height/2+20);await page.waitForTimeout(150);
+// Real asset search and hierarchy selection
+await page.locator("#assetSearch").fill("House");assert.equal(await page.locator("#objects button").count(),1);
+await page.locator("#assetSearch").fill("");
+await page.locator("#sceneSearch").fill("house");
+const row=page.locator(".scene-object").first();await row.click();
+await page.locator("#objName").fill("Workshop");await page.locator("#objName").press("Tab");
+await page.locator("#sceneSearch").fill("Workshop");assert.equal(await page.locator(".scene-object").count(),1);
+await page.locator("#moveMode").click();await page.waitForTimeout(150);
+const beforeX=Number(await page.locator("#objX").inputValue());
+const selectedX=Number(await page.locator("#objX").inputValue()),selectedZ=Number(await page.locator("#objZ").inputValue());
+const b2=await page.locator("#map").boundingBox();
+// 2D view: X axis points right; camera is reset to the new map center, zoom is bounded by canvas dimensions.
+const zoom=await page.locator("#map").evaluate(c=>Math.min(36,Math.max(5,Math.min(c.width,c.height)/(24*1.35))));
+const scale=await page.locator("#map").evaluate(c=>c.width/c.getBoundingClientRect().width);
+const gx=b2.x+b2.width/2+(selectedX-12)*zoom/scale+58/scale;
+const gy=b2.y+b2.height/2+(selectedZ-9)*zoom/scale;
+await page.mouse.move(gx,gy);await page.mouse.down();await page.mouse.move(gx+24,gy,{steps:4});await page.mouse.up();
+assert.ok(Number(await page.locator("#objX").inputValue())>beforeX,"gizmo X movement");
+await page.locator("#toggleLibrary").click();assert.equal(await page.locator("#assetDock").isVisible(),false);
+await page.locator("#toggleLibrary").click();assert.equal(await page.locator("#assetDock").isVisible(),true);
 await page.locator("#weather").selectOption("snow");
 await page.locator("#weatherAnim").click();await page.locator("#weatherAnim").click();
 await page.locator("#lang").click();assert.match(await page.locator('h2[data-i="terrain"]').innerText(),/Территория/i);
-const [download]=await Promise.all([page.waitForEvent("download"),page.locator("#save").click()]);const exportPath=await download.path();const map=JSON.parse(fs.readFileSync(exportPath,"utf8"));assert.equal(map.version,2);assert.ok(map.tiles.includes("road"));assert.ok(map.heights.some(h=>h>0));assert.ok(map.objects.some(o=>o.kind==="house"));assert.equal(map.environment.weather,"snow");
+const [download]=await Promise.all([page.waitForEvent("download"),page.locator("#save").click()]);const exportPath=await download.path();const map=JSON.parse(fs.readFileSync(exportPath,"utf8"));assert.equal(map.version,2);assert.ok(map.tiles.includes("road"));assert.ok(map.heights.some(h=>h>0));assert.ok(map.objects.some(o=>o.kind==="house"&&o.name==="Workshop"));assert.equal(map.environment.weather,"snow");
 await page.locator("#undo").click();await page.locator("#redo").click();await page.waitForTimeout(600);
 await page.reload();await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("объектов"));
 assert.equal(await page.locator("#weather").inputValue(),"snow");await page.locator("#view3").click();

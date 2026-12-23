@@ -34,7 +34,8 @@
     const objectIds=new Set();
     out.objects=input.objects.map(o=>{
       if(!o||typeof o.id!=="string"||!o.id||o.id.length>100||objectIds.has(o.id)||!kinds.includes(o.kind)||!finite(o.x,0,out.width-0.001)||!finite(o.z,0,out.height-0.001)||!finite(o.y,-8,24)||!finite(o.rotation,-36000,36000)||!finite(o.scale,0.1,8)||(o.kind==="model"&&!assetIds.has(o.asset)))throw Error("Invalid object.");
-      objectIds.add(o.id);return {id:o.id,kind:o.kind,x:o.x,z:o.z,y:o.y,rotation:o.rotation,scale:o.scale,...(o.kind==="model"?{asset:o.asset}:{})};
+      if(o.name!==undefined&&(typeof o.name!=="string"||o.name.length>100))throw Error("Invalid object name.");
+      objectIds.add(o.id);return {id:o.id,kind:o.kind,...(o.name?{name:o.name}:{}),x:o.x,z:o.z,y:o.y,rotation:o.rotation,scale:o.scale,...(o.kind==="model"?{asset:o.asset}:{})};
     });
     const e=input.environment;
     if(!e||!finite(e.hour,0,24)||!weathers.includes(e.weather)||!finite(e.wind,0,1)||!finite(e.light,0,2))throw Error("Invalid environment.");
