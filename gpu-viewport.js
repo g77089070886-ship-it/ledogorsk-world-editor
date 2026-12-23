@@ -28,9 +28,9 @@ function pack(faces,width,height,daylight,grid,selected,hover){
     const texture=f.material?.texture||null,uv=f.material?.uv||[];
     if(!groups.has(texture))groups.set(texture,[]);
     const arr=groups.get(texture);
-    for(let i=1;i<f.p.length-1;i++)for(const j of [0,i,i+1])push(arr,f.p[j],color,uv[j]||[0,0]);
+    for(let i=1;i<f.p.length-1;i++)for(const j of [0,i,i+1])push(arr,f.p[j],f.vertexColors?.[j]||color,uv[j]||[0,0]);
     const highlight=(f.type==="object"&&f.id===selected)||(f.type==="tile"&&f.id===hover);
-    if(highlight||grid&&f.type==="tile"){const c=highlight?[.95,.85,.5]:color.map(v=>v*.67);for(let j=0;j<f.p.length;j++){push(lines,f.p[j],c,[0,0],.0001);push(lines,f.p[(j+1)%f.p.length],c,[0,0],.0001);}}
+    if(highlight||grid&&f.type==="tile"){const c=highlight?[.95,.85,.5]:color.map(v=>v*.67);for(let j=0;j<f.p.length;j++){if(f.gridEdges&&!f.gridEdges[j])continue;push(lines,f.p[j],c,[0,0],.0001);push(lines,f.p[(j+1)%f.p.length],c,[0,0],.0001);}}
   }
   return {groups,lines,maxDepth};
 }

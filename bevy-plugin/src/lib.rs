@@ -134,6 +134,22 @@ impl World {
         }
         self.heights[(z.floor() as u32 * self.width + x.floor() as u32) as usize]
     }
+    /// Bilinear source elevations at cell centres, including clamped map edges.
+    fn weights(&self,x:f32,z:f32,blend:bool)->[(usize,f32);4]{
+        let u=(x-0.5).clamp(0.0,(self.width-1)as f32);let v=(z-0.5).clamp(0.0,(self.height-1)as f32);
+        let a=u.floor()as u32;let b=v.floor()as u32;let c=(a+1).min(self.width-1);let d=(b+1).min(self.height-1);
+        let(mut tx,mut tz)=(u-a as f32,v-b as f32);if blend{tx=tx*tx*(3.0-2.0*tx);tz=tz*tz*(3.0-2.0*tz);}
+        [((b*self.width+a)as usize,(1.0-tx)*(1.0-tz)),((b*self.width+c)as usize,tx*(1.0-tz)),((d*self.width+a)as usize,(1.0-tx)*tz),((d*self.width+c)as usize,tx*tz)]
+    }
+    fn sample_height(&self,x:f32,z:f32)->f32{self.weights(x,z,false).iter().map(|&(i,w)|self.heights[i]*w).sum()}
+    /// Height on the continuous half-cell triangular mesh, in grid units.
+    /// height_at remains the original discrete data lookup.
+    pub fn surface_height_at(&self,x:f32,z:f32)->f32{
+        let a=(x*2.0).floor()*0.5;let b=(z*2.0).floor()*0.5;let dx=((x-a)*2.0).clamp(0.0,1.0);let dz=((z-b)*2.0).clamp(0.0,1.0);
+        let h0=self.sample_height(a,b);let h1=self.sample_height(a+0.5,b);let h2=self.sample_height(a+0.5,b+0.5);let h3=self.sample_height(a,b+0.5);
+        if dx>=dz{h0+(h1-h0)*dx+(h2-h1)*dz}else{h0+(h2-h3)*dx+(h3-h0)*dz}
+    }
+
 }
 
 #[derive(Resource, Clone)]
@@ -221,20 +237,29 @@ fn decode_texture(uri:&str)->Option<Image>{
     Some(Image::new(Extent3d{width:dimx,height:dimy,depth_or_array_layers:1},TextureDimension::D2,data,TextureFormat::Rgba8UnormSrgb,RenderAssetUsages::default()))
 }
 fn chunk_mesh(w:&World,x0:u32,z0:u32,cw:u32,ch:u32,s:f32)->Mesh{
-    let mut positions=Vec::new();let mut indices=Vec::new();let mut uv=Vec::new();let mut colors=Vec::new();
-    let mut quad=|p:[[f32;3];4],c:[f32;4]| {let base=positions.len() as u32;positions.extend(p);indices.extend([base,base+1,base+2,base,base+2,base+3]);uv.extend([[0.0,0.0],[0.0,1.0],[1.0,1.0],[1.0,0.0]]);colors.extend([c;4]);};
-    for z in z0..z0+ch {for x in x0..x0+cw{
-        let i=(z*w.width+x)as usize;let y=w.heights[i]*s;let (a,b,c,d)=(x as f32*s,(x+1)as f32*s,z as f32*s,(z+1)as f32*s);
-        let color=terrain_color(&w.tiles[i],&w.environment.season).to_linear();let col=[color.red,color.green,color.blue,1.0];
-        quad([[a,y,c],[a,y,d],[b,y,d],[b,y,c]],col);
-        let side=[col[0]*0.53,col[1]*0.53,col[2]*0.53,1.0];
-        for (nx,nz,p,q) in [(x as i32-1,z as i32,[a,c],[a,d]),(x as i32+1,z as i32,[b,d],[b,c]),(x as i32,z as i32-1,[b,c],[a,c]),(x as i32,z as i32+1,[a,d],[b,d])]{
-            let low=if nx<0||nz<0||nx>=w.width as i32||nz>=w.height as i32{y.min(-0.5*s)}else{w.heights[(nz as u32*w.width+nx as u32)as usize]*s};
-            if low<y-0.0001 {quad([[q[0],low,q[1]],[q[0],y,q[1]],[p[0],y,p[1]],[p[0],low,p[1]]],side);}
-        }
+    let mut positions=Vec::new();let mut indices=Vec::new();let mut uv=Vec::new();let mut colors=Vec::new();let mut normals=Vec::new();
+    let stride=cw*2+1;
+    for iz in 0..=ch*2 {for ix in 0..=cw*2 {
+        let x=x0 as f32+ix as f32*0.5;let z=z0 as f32+iz as f32*0.5;
+        let y=w.sample_height(x,z);positions.push([x*s,y*s,z*s]);uv.push([x/2.3,z/2.3]);
+        let mut col=[0.0,0.0,0.0,1.0];for (i,weight) in w.weights(x,z,true){let c=terrain_color(&w.tiles[i],&w.environment.season).to_linear();col[0]+=c.red*weight;col[1]+=c.green*weight;col[2]+=c.blue*weight;}
+        colors.push(col);
+        let dx=w.sample_height(x+0.5,z)-w.sample_height(x-0.5,z);let dz=w.sample_height(x,z+0.5)-w.sample_height(x,z-0.5);
+        normals.push(Vec3::new(-dx,1.0,-dz).normalize().to_array());
+        if ix<cw*2&&iz<ch*2{let a=iz*stride+ix;let b=a+1;let d=a+stride;let c=d+1;indices.extend([a,c,b,a,d,c]);}
     }}
-    mesh_from_parts(positions,indices,uv,Some(colors))
+    // Exterior skirt only; chunk boundaries share world-space samples and normals.
+    let edges=[(x0==0,(0..=ch*2).map(|j|j*stride).collect::<Vec<_>>()),(x0+cw==w.width,(0..=ch*2).rev().map(|j|j*stride+cw*2).collect()),(z0==0,(0..=cw*2).rev().collect()),(z0+ch==w.height,(0..=cw*2).map(|i|ch*2*stride+i).collect())];
+    for (enabled,edge) in edges{if !enabled{continue;}for pair in edge.windows(2){let p=positions[pair[0]as usize];let q=positions[pair[1]as usize];let low=(-0.45*s).min(p[1]).min(q[1]);let base=positions.len()as u32;
+        positions.extend([[p[0],low,p[2]],[q[0],low,q[2]],q,p]);uv.extend([[0.0,0.0];4]);colors.extend([[0.19,0.16,0.13,1.0];4]);let normal=Vec3::new(p[2]-q[2],0.0,q[0]-p[0]).normalize_or_zero().to_array();normals.extend([normal;4]);indices.extend([base,base+1,base+2,base,base+2,base+3]);}}
+    Mesh::new(PrimitiveTopology::TriangleList,RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION,positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0,uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR,colors)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL,normals)
+        .with_inserted_indices(Indices::U32(indices))
 }
+
 fn spawn_world(
     mut commands: Commands,
     world: Res<LedogorskWorld>,
@@ -273,7 +298,7 @@ fn spawn_world(
         model_handles.insert(asset.id.as_str(),handles);
     }
     for o in &w.objects {
-        let f=o.scale*s;let h=(w.height_at(o.x,o.z)+o.y)*s;let rot=Quat::from_rotation_y(o.rotation.to_radians());
+        let f=o.scale*s;let h=(w.surface_height_at(o.x,o.z)+o.y)*s;let rot=Quat::from_rotation_y(o.rotation.to_radians());
         if let Some(handles)=o.asset.as_deref().and_then(|id|model_handles.get(id)){
             for (mesh,mat) in handles {commands.spawn((LedogorskObject{id:o.id.clone(),kind:o.kind.clone()},Mesh3d(mesh.clone()),MeshMaterial3d(mat.clone()),Transform::from_xyz(o.x*s,h,o.z*s).with_rotation(rot).with_scale(Vec3::splat(f))));}
             continue;
@@ -307,6 +332,13 @@ mod tests {
         assert_eq!(w.environment.season,"summer");
         let night=World::from_json(r#"{"version":2,"width":1,"height":1,"tiles":["grass"],"heights":[0],"objects":[],"environment":{"hour":22,"season":"winter","sunAngle":90}}"#).unwrap();
         assert_eq!(night.environment.sun_strength(),0.0);assert_eq!(night.environment.sun_angle,90.0);
+    }
+    #[test]
+    fn smooth_surface_preserves_centres_and_interpolates_edges() {
+        let w=World::from_json(r#"{"version":2,"width":2,"height":2,"tiles":["grass","road","forest","water"],"heights":[0,2,4,6],"objects":[]}"#).unwrap();
+        assert_eq!(w.surface_height_at(0.5,0.5),0.0);assert_eq!(w.surface_height_at(1.5,1.5),6.0);
+        assert_eq!(w.surface_height_at(1.0,1.0),3.0);assert_eq!(w.surface_height_at(1.0,0.5),1.0);
+        let _mesh=chunk_mesh(&w,0,0,2,2,1.0);
     }
     #[test]
     fn rejects_bad_lengths() {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0-alpha.4 — continuous terrain
+
+- Grid hidden by default; optional editing outlines show cell boundaries only.
+- Continuous triangulated elevations, blended terrain vertex colors, soft interpolated light fields and a world-space detail texture.
+- More organic procedural trees and rocks, house windows and doors, decorative grass at close range.
+- Bevy chunk mesh uses the same half-cell height interpolation and blended colors; object placement adapts to the surface.
+- JSON v2 and CSV remain unchanged. Previous loaders still render stepped heights. Procedural preview vegetation and detail geometry are not exported as separate models.
+
 ## 2.0.0-alpha.3 — light and seasons
 
 - Seasonal terrain and foliage colors, procedural surface detail, winter ground and roofs.

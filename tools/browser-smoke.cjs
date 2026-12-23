@@ -6,9 +6,11 @@ await page.waitForFunction(()=>/WebGL2|Canvas/.test(document.querySelector("#gpu
 console.log("Initial graphics backend:",await page.locator("#gpu").innerText());
 await page.locator("#lang").click();await page.locator(".scene-object").first().click();await page.waitForTimeout(400);
 fs.mkdirSync("screenshots",{recursive:true});
-async function capture(name){const shot=await page.screenshot({path:"screenshots/alpha3-"+name+".jpg",type:"jpeg",quality:83});const b64=shot.toString("base64");for(let i=0;i<b64.length;i+=4000)console.log("ALPHA3_SHOT_"+name+"_"+String(i/4000).padStart(3,"0")+":"+b64.slice(i,i+4000));}
+async function capture(name){const shot=await page.screenshot({path:"screenshots/alpha4-"+name+".jpg",type:"jpeg",quality:83});const b64=shot.toString("base64");for(let i=0;i<b64.length;i+=4000)console.log("ALPHA4_SHOT_"+name+"_"+String(i/4000).padStart(3,"0")+":"+b64.slice(i,i+4000));}
 async function canvas(){await page.waitForTimeout(400);return page.locator("#map").screenshot();}
 async function hour(value){await page.locator("#hour").evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event("change",{bubbles:true}));},value);}
+assert.equal(await page.locator("#grid").getAttribute("aria-pressed"),"false");
+const natural=await canvas();await page.locator("#grid").click();assert.ok(!natural.equals(await canvas()),"editing grid visible when enabled");await page.locator("#grid").click();
 await page.locator("#season").selectOption("winter");await hour(14);
 const winter=await canvas();await page.locator("#quality").click();const fast=await canvas();assert.ok(!winter.equals(fast),"quality changes viewport");
 await page.locator("#quality").click();const shaded=await canvas();await page.locator("#shadows").uncheck();assert.ok(!shaded.equals(await canvas()),"terrain shadows change viewport");await page.locator("#shadows").check();

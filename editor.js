@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const M=WorldMap,W=World3D,$=id=>document.getElementById(id),canvas=$("map"),R=new EditorRenderer(canvas),VERSION="2.0.0-alpha.3";
+const M=WorldMap,W=World3D,$=id=>document.getElementById(id),canvas=$("map"),R=new EditorRenderer(canvas),VERSION="2.0.0-alpha.4";
 const texts={subtitle:"РЕДАКТОР МИРА / 2.0 ALPHA",undo:"Отмена",redo:"Повтор",save:"Экспорт проекта",terrain:"Территория",paint:"Кисть",fill:"Заливка",sculpt:"Рельеф",raise:"Поднять",lower:"Опустить",smooth:"Сгладить",flatten:"Выровнять",radius:"Радиус",strength:"Сила",objects:"Объекты",select:"Выбрать / изменить",mesh:"Импорт GLB / GLTF",procedural:"Генерация",seed:"Сид",density:"Плотность",hills:"Создать холмы",trees:"Расставить растения",frame:"В кадр",grid:"Сетка",environment:"Окружение",hour:"Время суток",clear:"Ясно",fog:"Туман",rain:"Дождь",snow:"Снег",wind:"Ветер",light:"Яркость",inspector:"Свойства объекта",none:"Объект не выбран",rotation:"Поворот",scale:"Масштаб",delete:"Удалить объект",project:"Проект",width:"Ширина",height:"Высота",resize:"Размер карты",sample:"Пример мира",new:"Новый мир",open:"Открыть JSON",osm:"Импорт Overpass JSON",csv:"Экспорт CSV",terrainCsv:"CSV с высотами",updates:"Проверить обновления",controls:"WASD — ход · ПКМ — вращение · колесо — масштаб · ЛКМ — правка",grass:"Трава",road:"Дорога",water:"Вода",forest:"Лес",building:"Здание",tree:"Дерево",pine:"Сосна",rock:"Камень",house:"Дом",car:"Машина",lamp:"Фонарь",model:"Модель",gpu:"GPU",animate:"Анимация",removeAsset:"Удалить неиспользуемую модель",duplicate:"Дублировать объект",saveFile:"Сохранить в файл",exportScene:"CSV объектов",downloadUpdate:"Скачать обновление"};
 Object.assign(texts,{toolsPanel:"Инструменты",scenePanel:"Сцена",libraryPanel:"Ресурсы",hierarchy:"Дерево сцены",objectName:"Название",moveMode:"Перемещение",rotateMode:"Поворот",scaleMode:"Масштаб",snap:"Привязка",vegetation:"Растительность",props:"Предметы",buildings:"Здания",imported:"Модели"});
 Object.assign(texts,{paintRadius:"Радиус покраски",brushShape:"Форма кисти",circle:"Круг",square:"Квадрат",level:"Задать высоту",noise:"Шум рельефа",targetHeight:"Целевая высота",largeSample:"Большая тестовая карта"});
@@ -110,12 +110,12 @@ function drawBrush(){
  const shape=$("brushShape").value,steps=shape==="square"?4:40;
  for(let i=0;i<=steps;i++){let dx,dz;if(shape==="square"){const corners=[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]];[dx,dz]=corners[i];}else{const a=i*Math.PI*2/steps;dx=Math.cos(a);dz=Math.sin(a);}
  const wx=W.clamp(x+.5+dx*(radius+.5),0,map.width-.001),wz=W.clamp(z+.5+dz*(radius+.5),0,map.height-.001);
- const p=R.project(wx,R.mode==="2d"?0:W.height(map,wx,wz)+.04,wz);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);}
+ const p=R.project(wx,R.mode==="2d"?0:R.terrainHeight(map,wx,wz)+.04,wz);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);}
  ctx.stroke();ctx.restore();
 }
 function drawGizmo(){
  gizmoHandles=[];const o=obj();if(tool!=="select"||!o||hiddenGroups.has(S.groupOf(o.kind)))return;
- const handles=S.handles(R.project.bind(R),o,W.height(map,o.x,o.z),transformMode,R.mode);gizmoHandles=handles;
+ const handles=S.handles(R.project.bind(R),o,R.terrainHeight(map,o.x,o.z),transformMode,R.mode);gizmoHandles=handles;
  const ctx=R.ctx;ctx.save();ctx.lineWidth=3;ctx.font="bold 12px system-ui";ctx.lineCap="round";
  const colors={x:"#ff7474",y:"#74df94",z:"#76acff",rotate:"#ffd479",scale:"#ffd479"};
  for(const h of handles){const [x,y]=h.origin,[ex,ey]=h.end;ctx.strokeStyle=ctx.fillStyle=colors[h.axis];ctx.beginPath();
