@@ -3,3 +3,6 @@ node_modules/
 Cargo.lock
 playwright-report/
 test-results/
+
+__pycache__/
+*.pyc

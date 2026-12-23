@@ -16,11 +16,19 @@
     if(!Array.isArray(input.heights)||input.heights.length!==out.heights.length||!Array.from(input.heights).every(n=>finite(n,-8,24)))throw Error("Invalid elevations.");
     out.heights=[...input.heights];
     if(!Array.isArray(input.assets)||input.assets.length>32)throw Error("Invalid assets.");
-    const assetIds=new Set();let total=0;
+    const assetIds=new Set();let total=0,totalTextures=0;
     out.assets=input.assets.map(a=>{
       if(!a||typeof a.id!=="string"||!a.id||a.id.length>100||assetIds.has(a.id)||typeof a.name!=="string"||a.name.length>200||!Array.isArray(a.vertices)||a.vertices.length%3||!a.vertices.length||a.vertices.length>90000||!Array.from(a.vertices).every(n=>finite(n,-10000,10000))||!Array.isArray(a.indices)||!a.indices.length||a.indices.length%3||a.indices.length>180000||!Array.from(a.indices).every(n=>Number.isInteger(n)&&n>=0&&n<a.vertices.length/3))throw Error("Invalid mesh asset.");
       total+=a.vertices.length+a.indices.length;if(total>900000)throw Error("Mesh data limit exceeded.");
-      assetIds.add(a.id);return {id:a.id,name:a.name,vertices:[...a.vertices],indices:[...a.indices]};
+      const result={id:a.id,name:a.name,vertices:[...a.vertices],indices:[...a.indices]};
+      if(a.uvs!==undefined||a.surfaces!==undefined||a.textures!==undefined){
+        if(!Array.isArray(a.uvs)||a.uvs.length!==a.vertices.length/3*2||!Array.from(a.uvs).every(n=>finite(n,-10000,10000))||!Array.isArray(a.textures)||a.textures.length>32||!Array.isArray(a.surfaces)||a.surfaces.length>3000)throw Error("Invalid mesh material data.");
+        const textures=a.textures.map(t=>{if(typeof t!=="string"||t.length>4_100_000||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(t))throw Error("Invalid embedded texture.");totalTextures+=t.length;if(totalTextures>8_000_000)throw Error("Project texture limit exceeded.");return t;});
+        let end=0;const surfaces=a.surfaces.map(s=>{if(!s||s.start!==end||!Number.isInteger(s.count)||s.count<3||s.count%3||s.start+s.count>a.indices.length||!Array.isArray(s.color)||s.color.length!==3||!Array.from(s.color).every(v=>finite(v,0,1))||(s.texture!==null&&(!Number.isInteger(s.texture)||s.texture<0||s.texture>=textures.length)))throw Error("Invalid mesh surface.");end+=s.count;return {start:s.start,count:s.count,color:[...s.color],texture:s.texture};});
+        if(end!==a.indices.length)throw Error("Incomplete mesh surfaces.");
+        result.uvs=[...a.uvs];result.surfaces=surfaces;result.textures=textures;
+      }
+      assetIds.add(a.id);return result;
     });
     if(!Array.isArray(input.objects)||input.objects.length>4000)throw Error("Invalid objects.");
     const objectIds=new Set();
@@ -55,8 +63,12 @@
   function generator(seed){let state=Number(seed)>>>0;return ()=>{state=(state*1664525+1013904223)>>>0;return state/4294967296;};}
   function populate(m,seed,density=0.2){if(!finite(density,0,1))throw Error("Invalid density.");const r=generator(seed);let count=0;for(let z=0;z<m.height;z++)for(let x=0;x<m.width;x++){const t=m.tiles[z*m.width+x];if(t!=="grass"&&t!=="forest")continue;if(r()>density*(t==="forest"?1:0.42))continue;if(m.objects.length>=4000)return count;const kind=r()<0.18?"rock":r()<0.5?"tree":"pine";const o=place(m,kind,x+0.2+r()*0.6,z+0.2+r()*0.6);if(o){o.rotation=Math.round(r()*360);o.scale=0.65+r()*0.8;count++;}}return count;}
   function hills(m,seed,amplitude=3){if(!finite(amplitude,0,12))throw Error("Invalid amplitude.");const r=generator(seed),a=r()*Math.PI*2,b=r()*Math.PI*2;for(let z=0;z<m.height;z++)for(let x=0;x<m.width;x++){const p=(Math.sin(x/6+a)*Math.cos(z/7+b)+0.5*Math.sin((x+z)/3+a))/1.5;m.heights[z*m.width+x]=Math.round(amplitude*p*100)/100;}return m;}
+  function duplicate(m,idValue){const source=m.objects.find(o=>o.id===idValue);if(!source||m.objects.length>=4000)return null;const x=clamp(source.x+.5,0,m.width-.001),z=clamp(source.z+.5,0,m.height-.001),o={...source,id:id(m.objects),x,z};m.objects.push(o);return o;}
+  function removeAsset(m,assetId){if(m.objects.some(o=>o.asset===assetId))return false;const count=m.assets.length;m.assets=m.assets.filter(a=>a.id!==assetId);return m.assets.length!==count;}
+  function historyCopy(m){return {...m,tiles:[...m.tiles],heights:[...m.heights],objects:m.objects.map(o=>({...o})),assets:[...m.assets],environment:{...m.environment}};}
   function csv(m){return M.csv({...m,version:1});}
+  function objectCsv(m){return ["id,kind,x,y,z,rotation,scale,asset",...m.objects.map(o=>[o.id,o.kind,o.x,o.y,o.z,o.rotation,o.scale,o.asset||""].map(v=>{const t=String(v);return /[",\r\n]/.test(t)?'"'+t.replaceAll('"','""')+'"':t;}).join(","))].join("\n")+"\n";}
   function terrainCsv(m){return ["x,z,tile,height",...m.tiles.map((t,i)=>[i%m.width,Math.floor(i/m.width),t,m.heights[i]].join(","))].join("\n")+"\n";}
   function sample(){const m=create(30,24);hills(m,42,1.5);for(let z=0;z<m.height;z++)for(let x=0;x<m.width;x++){const i=z*m.width+x;if(x===14||z===12){m.tiles[i]="road";m.heights[i]=0;}else if(x<5&&z>9){m.tiles[i]="water";m.heights[i]=-0.5;}else if(x<10&&z<8||x>22&&z>15)m.tiles[i]="forest";}for(const [kind,x,z] of [["house",17,7],["house",19,7],["house",17,16],["car",14.5,10.5],["lamp",13.5,10.5],["lamp",13.5,14.5]])place(m,kind,x,z);populate(m,44,0.35);return m;}
-  return {kinds,weathers,create,validate,idx,height,sculpt,resize,place,populate,hills,csv,terrainCsv,sample,id,clamp};
+  return {kinds,weathers,create,validate,idx,height,sculpt,resize,place,populate,hills,csv,terrainCsv,sample,id,clamp,duplicate,removeAsset,historyCopy,objectCsv};
 });

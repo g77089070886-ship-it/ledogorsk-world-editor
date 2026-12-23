@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-rc.1 — release candidate
+
+- WebGL2 depth-tested rendering with embedded base-color textures and Canvas fallback.
+- Animated weather overlay, object duplication, unused asset removal, object CSV and file-picker save.
+- Bevy chunk terrain and imported geometry/texture pipeline.
+- Cross-platform launcher scripts, safe staged Python updater, bilingual user guide.
+- Added unit tests and release gate checklist. Stable release remains pending browser and Rust/Bevy CI.
+
+
 ## 0.6.0 — development preview (2026-12-23)
 
 - Added software-rendered isometric viewport, orbit/pan/zoom and 2D view.

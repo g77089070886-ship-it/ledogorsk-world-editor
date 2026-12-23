@@ -1,5 +1,7 @@
-//! Load a Ledogorsk v2 world as simple Bevy terrain and placeholder objects.
-use bevy::prelude::*;
+//! Load a Ledogorsk v2 world as chunked terrain and imported meshes.
+use bevy::{asset::RenderAssetUsages, mesh::Indices, prelude::*,
+    render::render_resource::{PrimitiveTopology, Extent3d, TextureDimension, TextureFormat}};
+use base64::Engine;
 use serde::Deserialize;
 use std::path::Path;
 
@@ -11,6 +13,8 @@ pub struct World {
     pub tiles: Vec<String>,
     pub heights: Vec<f32>,
     pub objects: Vec<WorldObject>,
+    #[serde(default)]
+    pub assets: Vec<WorldAsset>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -22,10 +26,32 @@ pub struct WorldObject {
     pub z: f32,
     pub rotation: f32,
     pub scale: f32,
+    #[serde(default)]
+    pub asset: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorldAsset {
+    pub id: String,
+    pub vertices: Vec<f32>,
+    pub indices: Vec<u32>,
+    #[serde(default)]
+    pub uvs: Vec<f32>,
+    #[serde(default)]
+    pub surfaces: Vec<WorldSurface>,
+    #[serde(default)]
+    pub textures: Vec<String>,
+}
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorldSurface {
+    pub start: usize,
+    pub count: usize,
+    pub color: [f32; 3],
+    pub texture: Option<usize>,
+}
 impl World {
     pub fn from_json(text: &str) -> Result<Self, String> {
+        if text.len() > 30_000_000 { return Err("World file exceeds 30 MB".into()); }
         let w: World = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if w.version != 2 || !(1..=128).contains(&w.width) || !(1..=128).contains(&w.height) {
             return Err("Invalid version or world dimensions".into());
@@ -38,12 +64,39 @@ impl World {
             || w.heights.iter().any(|h| !h.is_finite() || !(-8.0..=24.0).contains(h)) {
             return Err("Invalid terrain data".into());
         }
+        let mut asset_ids = std::collections::HashSet::new();
+        let mut total_geometry=0usize;
+        let mut total_textures=0usize;
+        if w.assets.len()>32 {return Err("Too many assets".into());}
+        for a in &w.assets {
+            if !asset_ids.insert(a.id.as_str()) || a.vertices.is_empty() || a.vertices.len()%3!=0 || a.vertices.len()>90000
+                || a.vertices.iter().any(|v| !v.is_finite()||v.abs()>10000.0)
+                || a.indices.is_empty() || a.indices.len()%3!=0 || a.indices.len()>180000
+                || a.indices.iter().any(|&i| i as usize>=a.vertices.len()/3)
+                || (!a.uvs.is_empty() && (a.uvs.len()!=a.vertices.len()/3*2 || a.uvs.iter().any(|v|!v.is_finite()||v.abs()>10000.0)))
+                || a.surfaces.len()>3000 || a.textures.len()>32 {return Err("Invalid model mesh".into());}
+            total_geometry+=a.vertices.len()+a.indices.len();
+            for t in &a.textures {
+                total_textures+=t.len();
+                if t.len()>4_100_000 || !(t.starts_with("data:image/png;base64,")||t.starts_with("data:image/jpeg;base64,")) {return Err("Invalid texture".into());}
+            }
+            let mut end=0usize;
+            for f in &a.surfaces {
+                if f.start!=end || f.count<3 || f.count%3!=0 || f.count>a.indices.len().saturating_sub(f.start)
+                    || f.color.iter().any(|v|!v.is_finite()||!(0.0..=1.0).contains(v))
+                    || f.texture.is_some_and(|i| i>=a.textures.len()||a.uvs.is_empty()) {return Err("Invalid mesh surface".into());}
+                end+=f.count;
+            }
+            if !a.surfaces.is_empty() && end!=a.indices.len(){return Err("Incomplete mesh surfaces".into());}
+        }
+        if total_geometry>900000||total_textures>8_000_000{return Err("Model data budget exceeded".into());}
         let mut ids = std::collections::HashSet::new();
         for o in &w.objects {
             if !ids.insert(&o.id) || !matches!(o.kind.as_str(),"tree"|"pine"|"rock"|"house"|"car"|"lamp"|"model")
                 || !o.x.is_finite() || !o.z.is_finite() || !o.y.is_finite() || !o.rotation.is_finite()
                 || o.x < 0.0 || o.z < 0.0 || o.x >= w.width as f32 || o.z >= w.height as f32
-                || !(-8.0..=24.0).contains(&o.y) || !(0.1..=8.0).contains(&o.scale) {
+                || !(-8.0..=24.0).contains(&o.y) || !(0.1..=8.0).contains(&o.scale)
+                || (o.kind=="model" && !o.asset.as_deref().is_some_and(|id|asset_ids.contains(id))) {
                 return Err("Invalid object data".into());
             }
         }
@@ -67,6 +120,9 @@ pub struct LedogorskTile {
     pub z: u32,
     pub terrain: String,
 }
+
+#[derive(Component)]
+pub struct LedogorskChunk { pub origin_x:u32, pub origin_z:u32, pub width:u32, pub height:u32 }
 
 #[derive(Component)]
 pub struct LedogorskObject {
@@ -119,51 +175,84 @@ fn object_color(t: &str) -> Color {
         _ => Color::srgb(0.65,0.65,0.65),
     }
 }
+fn mesh_from_parts(pos: Vec<[f32;3]>, indices: Vec<u32>, uv: Vec<[f32;2]>, colors: Option<Vec<[f32;4]>>) -> Mesh {
+    let mut mesh=Mesh::new(PrimitiveTopology::TriangleList,RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION,pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0,uv)
+        .with_inserted_indices(Indices::U32(indices))
+        .with_computed_normals();
+    if let Some(colors)=colors {mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR,colors);}
+    mesh
+}
+fn decode_texture(uri:&str)->Option<Image>{
+    let (prefix,encoded)=uri.split_once(",")?;
+    let format=match prefix{"data:image/png;base64"=>image::ImageFormat::Png,"data:image/jpeg;base64"=>image::ImageFormat::Jpeg,_=>return None};
+    let bytes=base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+    let(dimx,dimy)=image::ImageReader::with_format(std::io::Cursor::new(&bytes),format).into_dimensions().ok()?;
+    if dimx==0||dimy==0||dimx>4096||dimy>4096{return None;}
+    let data=image::load_from_memory_with_format(&bytes,format).ok()?.into_rgba8().into_raw();
+    Some(Image::new(Extent3d{width:dimx,height:dimy,depth_or_array_layers:1},TextureDimension::D2,data,TextureFormat::Rgba8UnormSrgb,RenderAssetUsages::default()))
+}
+fn chunk_mesh(w:&World,x0:u32,z0:u32,cw:u32,ch:u32,s:f32)->Mesh{
+    let mut positions=Vec::new();let mut indices=Vec::new();let mut uv=Vec::new();let mut colors=Vec::new();
+    let mut quad=|p:[[f32;3];4],c:[f32;4]| {let base=positions.len() as u32;positions.extend(p);indices.extend([base,base+1,base+2,base,base+2,base+3]);uv.extend([[0.0,0.0],[0.0,1.0],[1.0,1.0],[1.0,0.0]]);colors.extend([c;4]);};
+    for z in z0..z0+ch {for x in x0..x0+cw{
+        let i=(z*w.width+x)as usize;let y=w.heights[i]*s;let (a,b,c,d)=(x as f32*s,(x+1)as f32*s,z as f32*s,(z+1)as f32*s);
+        let color=terrain_color(&w.tiles[i]).to_linear();let col=[color.red,color.green,color.blue,1.0];
+        quad([[a,y,c],[a,y,d],[b,y,d],[b,y,c]],col);
+        let side=[col[0]*0.53,col[1]*0.53,col[2]*0.53,1.0];
+        for (nx,nz,p,q) in [(x as i32-1,z as i32,[a,c],[a,d]),(x as i32+1,z as i32,[b,d],[b,c]),(x as i32,z as i32-1,[b,c],[a,c]),(x as i32,z as i32+1,[a,d],[b,d])]{
+            let low=if nx<0||nz<0||nx>=w.width as i32||nz>=w.height as i32{y.min(-0.5*s)}else{w.heights[(nz as u32*w.width+nx as u32)as usize]*s};
+            if low<y-0.0001 {quad([[q[0],low,q[1]],[q[0],y,q[1]],[p[0],y,p[1]],[p[0],low,p[1]]],side);}
+        }
+    }}
+    mesh_from_parts(positions,indices,uv,Some(colors))
+}
 fn spawn_world(
     mut commands: Commands,
     world: Res<LedogorskWorld>,
     size: Res<CellSize>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
-    let s = size.0;
-    let w = &world.0;
-    let tile_mesh = meshes.add(Cuboid::new(s, 1.0, s));
-    let marker_mesh = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let tile_materials: std::collections::HashMap<_,_> = ["grass","road","water","forest","building"]
-        .into_iter().map(|k| (k, materials.add(terrain_color(k)))).collect();
-    let object_materials: std::collections::HashMap<_,_> = ["tree","pine","rock","house","car","lamp","model"]
-        .into_iter().map(|k| (k, materials.add(object_color(k)))).collect();
-    for z in 0..w.height {
-        for x in 0..w.width {
-            let i = (z*w.width+x) as usize;
-            let h = w.heights[i]*s;
-            // Keep the upper face at the editor elevation; solid columns reach a common base.
-            let depth = (w.heights[i]+8.5)*s;
-            commands.spawn((
-                LedogorskTile { x, z, terrain: w.tiles[i].clone() },
-                Mesh3d(tile_mesh.clone()),
-                MeshMaterial3d(tile_materials[w.tiles[i].as_str()].clone()),
-                Transform::from_xyz((x as f32+0.5)*s,h-depth/2.0,(z as f32+0.5)*s)
-                    .with_scale(Vec3::new(1.0,depth,1.0)),
-            ));
+    let s = size.0;let w = &world.0;
+    let ground=materials.add(StandardMaterial{base_color:Color::WHITE,..default()});
+    let marker_mesh=meshes.add(Cuboid::new(1.0,1.0,1.0));
+    let object_materials:std::collections::HashMap<_,_>=["tree","pine","rock","house","car","lamp","model"].into_iter().map(|k|(k,materials.add(object_color(k)))).collect();
+    for z in (0..w.height).step_by(16){for x in (0..w.width).step_by(16){
+        let cw=(w.width-x).min(16);let ch=(w.height-z).min(16);
+        commands.spawn((LedogorskChunk{origin_x:x,origin_z:z,width:cw,height:ch},Mesh3d(meshes.add(chunk_mesh(w,x,z,cw,ch,s))),MeshMaterial3d(ground.clone()),Transform::default()));
+    }}
+    let mut model_handles=std::collections::HashMap::<&str, Vec<(Handle<Mesh>,Handle<StandardMaterial>)>>::new();
+    for asset in &w.assets{
+        let positions:Vec<[f32;3]>=asset.vertices.chunks_exact(3).map(|v|[v[0],v[1],v[2]]).collect();
+        let uv:Vec<[f32;2]>=if asset.uvs.is_empty(){vec![[0.0,0.0];positions.len()]}else{asset.uvs.chunks_exact(2).map(|v|[v[0],v[1]]).collect()};
+        let textures:Vec<_>=asset.textures.iter().map(|t|decode_texture(t).map(|img|images.add(img))).collect();
+        let legacy=[WorldSurface{start:0,count:asset.indices.len(),color:[0.75,0.65,0.8],texture:None}];
+        let surfaces=if asset.surfaces.is_empty(){legacy.as_slice()}else{asset.surfaces.as_slice()};
+        let mut handles=Vec::new();
+        for surface in surfaces{
+            let ids=&asset.indices[surface.start..surface.start+surface.count];
+            // Expand only vertices used by this surface to avoid copying unused geometry per material.
+            let pos:Vec<[f32;3]>=ids.iter().map(|&i|positions[i as usize]).collect();
+            let texcoords=ids.iter().map(|&i|uv[i as usize]).collect();
+            let idx=(0..pos.len() as u32).collect();
+            let mesh=meshes.add(mesh_from_parts(pos,idx,texcoords,None));
+            let [r,g,b]=surface.color;
+            let material=materials.add(StandardMaterial{base_color:Color::linear_rgb(r,g,b),base_color_texture:surface.texture.and_then(|i|textures.get(i).cloned().flatten()),..default()});
+            handles.push((mesh,material));
         }
+        model_handles.insert(asset.id.as_str(),handles);
     }
     for o in &w.objects {
-        let (width,height,depth) = match o.kind.as_str() {
-            "tree"|"pine" => (0.7,1.8,0.7), "house" => (1.6,1.6,1.3),
-            "car" => (0.7,0.65,1.4), "lamp" => (0.12,2.2,0.12), _ => (0.7,0.7,0.7),
-        };
-        let f = o.scale*s;
-        let ground = (w.height_at(o.x,o.z)+o.y)*s;
-        commands.spawn((
-            LedogorskObject { id:o.id.clone(),kind:o.kind.clone() },
-            Mesh3d(marker_mesh.clone()),
-            MeshMaterial3d(object_materials[o.kind.as_str()].clone()),
-            Transform::from_xyz(o.x*s,ground+height*f/2.0,o.z*s)
-                .with_rotation(Quat::from_rotation_y(o.rotation.to_radians()))
-                .with_scale(Vec3::new(width*f,height*f,depth*f)),
-        ));
+        let f=o.scale*s;let h=(w.height_at(o.x,o.z)+o.y)*s;let rot=Quat::from_rotation_y(o.rotation.to_radians());
+        if let Some(handles)=o.asset.as_deref().and_then(|id|model_handles.get(id)){
+            for (mesh,mat) in handles {commands.spawn((LedogorskObject{id:o.id.clone(),kind:o.kind.clone()},Mesh3d(mesh.clone()),MeshMaterial3d(mat.clone()),Transform::from_xyz(o.x*s,h,o.z*s).with_rotation(rot).with_scale(Vec3::splat(f))));}
+            continue;
+        }
+        let (width,height,depth)=match o.kind.as_str(){"tree"|"pine"=>(0.7,1.8,0.7),"house"=>(1.6,1.6,1.3),"car"=>(0.7,0.65,1.4),"lamp"=>(0.12,2.2,0.12),_=>(0.7,0.7,0.7)};
+        commands.spawn((LedogorskObject{id:o.id.clone(),kind:o.kind.clone()},Mesh3d(marker_mesh.clone()),MeshMaterial3d(object_materials[o.kind.as_str()].clone()),Transform::from_xyz(o.x*s,h+height*f/2.0,o.z*s).with_rotation(rot).with_scale(Vec3::new(width*f,height*f,depth*f))));
     }
 }
 #[cfg(test)]
