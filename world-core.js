@@ -7,7 +7,7 @@
   const weathers=["clear","fog","rain","snow"];
   const finite=(n,min,max)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
-  function create(w=24,h=18){const m=M.create(w,h);return {...m,version:2,heights:Array(w*h).fill(0),objects:[],assets:[],environment:{hour:14,weather:"clear",wind:0.2,light:1},attribution:""};}
+  function create(w=24,h=18){const m=M.create(w,h);return {...m,version:2,heights:Array(w*h).fill(0),objects:[],assets:[],environment:{hour:14,weather:"clear",wind:0.2,light:1,season:"summer",sunAngle:0,shadows:true,lampLights:true},attribution:""};}
   function validate(input){
     if(!input||![1,2].includes(input.version))throw Error("Unsupported map version.");
     const base=M.validate({...input,version:1}), out=create(base.width,base.height);
@@ -39,7 +39,10 @@
     });
     const e=input.environment;
     if(!e||!finite(e.hour,0,24)||!weathers.includes(e.weather)||!finite(e.wind,0,1)||!finite(e.light,0,2))throw Error("Invalid environment.");
-    out.environment={hour:e.hour,weather:e.weather,wind:e.wind,light:e.light};
+    if(e.season!==undefined&&!["summer","autumn","winter"].includes(e.season))throw Error("Invalid season.");
+    if(e.sunAngle!==undefined&&!finite(e.sunAngle,0,360))throw Error("Invalid sun angle.");
+    if([e.shadows,e.lampLights].some(v=>v!==undefined&&typeof v!=="boolean"))throw Error("Invalid lighting toggles.");
+    out.environment={hour:e.hour,weather:e.weather,wind:e.wind,light:e.light,season:e.season??"summer",sunAngle:e.sunAngle??0,shadows:e.shadows??true,lampLights:e.lampLights??true};
     if(input.attribution!==undefined&&(typeof input.attribution!=="string"||input.attribution.length>500))throw Error("Invalid attribution.");
     out.attribution=input.attribution||"";
     return out;

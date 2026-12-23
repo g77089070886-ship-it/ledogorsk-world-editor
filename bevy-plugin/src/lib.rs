@@ -15,8 +15,30 @@ pub struct World {
     pub objects: Vec<WorldObject>,
     #[serde(default)]
     pub assets: Vec<WorldAsset>,
+    #[serde(default)]
+    pub environment: WorldEnvironment,
 }
 
+/// Presentation metadata; games can choose how to apply lighting and weather.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WorldEnvironment {
+    pub hour: f32, pub weather: String, pub wind: f32, pub light: f32,
+    pub season: String, pub sun_angle: f32, pub shadows: bool, pub lamp_lights: bool,
+}
+impl Default for WorldEnvironment {
+    fn default() -> Self {Self {hour:14.0,weather:"clear".into(),wind:0.2,light:1.0,
+        season:"summer".into(),sun_angle:0.0,shadows:true,lamp_lights:true}}
+}
+impl WorldEnvironment {
+    pub fn sun_direction(&self) -> Vec3 {
+        let alt=((self.hour-6.0)*std::f32::consts::PI/12.0).sin();
+        let y=alt.max(0.09);let angle=(self.hour-6.0)*std::f32::consts::PI/12.0+self.sun_angle.to_radians();
+        let horizontal=(1.0-y*y).max(0.0).sqrt();
+        Vec3::new(angle.cos()*horizontal,y,angle.sin()*horizontal).normalize_or_zero()
+    }
+    pub fn sun_strength(&self)->f32 {(((self.hour-6.0)*std::f32::consts::PI/12.0).sin()*1.25).clamp(0.0,1.0)}
+}
 #[derive(Debug, Clone, Deserialize)]
 pub struct WorldObject {
     pub id: String,
@@ -56,6 +78,9 @@ impl World {
         if w.version != 2 || !(1..=256).contains(&w.width) || !(1..=256).contains(&w.height) {
             return Err("Invalid version or world dimensions".into());
         }
+        let e=&w.environment;
+        if !(0.0..=24.0).contains(&e.hour)||!(0.0..=1.0).contains(&e.wind)||!(0.0..=2.0).contains(&e.light)||!(0.0..=360.0).contains(&e.sun_angle)
+            ||!matches!(e.season.as_str(),"summer"|"autumn"|"winter")||!matches!(e.weather.as_str(),"clear"|"fog"|"rain"|"snow"){return Err("Invalid environment".into());}
         let count = (w.width * w.height) as usize;
         if w.tiles.len() != count || w.heights.len() != count || w.objects.len() > 4000 {
             return Err("Invalid world data length".into());
@@ -157,7 +182,9 @@ impl Plugin for LedogorskPlugin {
             .add_systems(Startup, spawn_world);
     }
 }
-fn terrain_color(t: &str) -> Color {
+fn terrain_color(t: &str,season:&str) -> Color {
+    if season=="winter" {return match t {"road"=>Color::srgb(0.45,0.49,0.53),"water"=>Color::srgb(0.55,0.68,0.76),"forest"=>Color::srgb(0.64,0.72,0.74),"building"=>Color::srgb(0.75,0.80,0.82),_=>Color::srgb(0.82,0.86,0.89)};}
+    if season=="autumn" {if t=="grass"{return Color::srgb(0.67,0.57,0.32);}if t=="forest"{return Color::srgb(0.60,0.47,0.28);}}
     match t {
         "road" => Color::srgb(0.54,0.55,0.50),
         "water" => Color::srgb(0.21,0.48,0.60),
@@ -198,7 +225,7 @@ fn chunk_mesh(w:&World,x0:u32,z0:u32,cw:u32,ch:u32,s:f32)->Mesh{
     let mut quad=|p:[[f32;3];4],c:[f32;4]| {let base=positions.len() as u32;positions.extend(p);indices.extend([base,base+1,base+2,base,base+2,base+3]);uv.extend([[0.0,0.0],[0.0,1.0],[1.0,1.0],[1.0,0.0]]);colors.extend([c;4]);};
     for z in z0..z0+ch {for x in x0..x0+cw{
         let i=(z*w.width+x)as usize;let y=w.heights[i]*s;let (a,b,c,d)=(x as f32*s,(x+1)as f32*s,z as f32*s,(z+1)as f32*s);
-        let color=terrain_color(&w.tiles[i]).to_linear();let col=[color.red,color.green,color.blue,1.0];
+        let color=terrain_color(&w.tiles[i],&w.environment.season).to_linear();let col=[color.red,color.green,color.blue,1.0];
         quad([[a,y,c],[a,y,d],[b,y,d],[b,y,c]],col);
         let side=[col[0]*0.53,col[1]*0.53,col[2]*0.53,1.0];
         for (nx,nz,p,q) in [(x as i32-1,z as i32,[a,c],[a,d]),(x as i32+1,z as i32,[b,d],[b,c]),(x as i32,z as i32-1,[b,c],[a,c]),(x as i32,z as i32+1,[a,d],[b,d])]{
@@ -273,6 +300,13 @@ mod tests {
         let mut invalid=world;
         invalid["width"]=serde_json::json!(257);
         assert!(World::from_json(&invalid.to_string()).is_err());
+    }
+    #[test]
+    fn environment_defaults_and_night_metadata() {
+        let w=World::from_json(r#"{"version":2,"width":1,"height":1,"tiles":["grass"],"heights":[0],"objects":[]}"#).unwrap();
+        assert_eq!(w.environment.season,"summer");
+        let night=World::from_json(r#"{"version":2,"width":1,"height":1,"tiles":["grass"],"heights":[0],"objects":[],"environment":{"hour":22,"season":"winter","sunAngle":90}}"#).unwrap();
+        assert_eq!(night.environment.sun_strength(),0.0);assert_eq!(night.environment.sun_angle,90.0);
     }
     #[test]
     fn rejects_bad_lengths() {

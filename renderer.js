@@ -5,7 +5,7 @@ const paletteRGB=Object.fromEntries(Object.entries(palette).map(([k,hex])=>{cons
 const objColors={tree:"#4e854a",pine:"#315c49",rock:"#a5aba9",house:"#b88461",car:"#7b9bba",lamp:"#bcbfb0",model:"#c1a6cd"};
 function tint(hex,f){const n=parseInt(hex.slice(1),16),c=s=>Math.max(0,Math.min(255,Math.round(((n>>s)&255)*f)));return "rgb("+[c(16),c(8),c(0)].join(",")+")";}
 class EditorRenderer{
- constructor(canvas){this.canvas=canvas;this.ctx=canvas.getContext("2d");this.yaw=-0.72;this.pitch=.70;this.zoom=17;this.cx=12;this.cz=9;this.mode="3d";this.faces=[];this.grid=true;this.gpu=null;this.gpuEnabled=true;this.onInvalidate=null;}
+ constructor(canvas){this.canvas=canvas;this.ctx=canvas.getContext("2d");this.yaw=-0.72;this.pitch=.70;this.zoom=17;this.cx=12;this.cz=9;this.mode="3d";this.faces=[];this.grid=true;this.gpu=null;this.gpuEnabled=true;this.quality=true;this.onInvalidate=null;}
  reset(m){this.cx=m.width/2;this.cz=m.height/2;this.zoom=Math.min(36,Math.max(.5,Math.min(this.canvas.width,this.canvas.height)/(Math.max(m.width,m.height)*1.35)));}
  project(x,y,z){const dx=x-this.cx,dz=z-this.cz,c=Math.cos(this.yaw),s=Math.sin(this.yaw),u=dx*c-dz*s,v=dx*s+dz*c;const pitch=this.mode==="2d"?Math.PI/2:this.pitch;return [this.canvas.width/2+u*this.zoom,this.canvas.height/2+(v*Math.sin(pitch)-y*Math.cos(pitch))*this.zoom,v*Math.cos(pitch)+y*Math.sin(pitch)];}
  // Conservative screen AABB of a 3D box, including terrain height and neighboring side faces.
@@ -13,13 +13,24 @@ class EditorRenderer{
    for(const x of [x0,x1])for(const y of [y0,y1])for(const z of [z0,z1]){const p=this.project(x,y,z);minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minY=Math.min(minY,p[1]);maxY=Math.max(maxY,p[1]);}
    return maxX>=-15&&minX<=this.canvas.width+15&&maxY>=-15&&minY<=this.canvas.height+15;
  }
- poly(verts,color,id,type,light=1,material=null){const p=verts.map(v=>this.project(...v));if(p.every(v=>v[0]<-15)||p.every(v=>v[0]>this.canvas.width+15)||p.every(v=>v[1]<-15)||p.every(v=>v[1]>this.canvas.height+15))return;this.faces.push({p,color,id,type,material,depth:p.reduce((s,a)=>s+a[2],0)/p.length,light});}
- cube(x,y,z,w,h,d,col,id,rotation=0){const c=Math.cos(rotation),s=Math.sin(rotation);const q=(a,b,cc)=>[x+a*c-cc*s,y+b,z+a*s+cc*c];const v=[q(-w/2,0,-d/2),q(w/2,0,-d/2),q(w/2,0,d/2),q(-w/2,0,d/2),q(-w/2,h,-d/2),q(w/2,h,-d/2),q(w/2,h,d/2),q(-w/2,h,d/2)];for(const [ix,l] of [[[4,5,6,7],1],[[0,1,5,4],.74],[[1,2,6,5],.89],[[2,3,7,6],.78],[[3,0,4,7],.62]])this.poly(ix.map(i=>v[i]),col,id,"object",l);}
- cone(x,y,z,r,h,col,id){const top=[x,y+h,z];for(let i=0;i<8;i++){const a=i*Math.PI/4,b=(i+1)*Math.PI/4;this.poly([[x+Math.cos(a)*r,y,z+Math.sin(a)*r],[x+Math.cos(b)*r,y,z+Math.sin(b)*r],top],col,id,"object",.76+.22*Math.cos(a));}}
- object(m,o){const y=World3D.height(m,o.x,o.z)+o.y,k=o.scale,id=o.id,x=o.x,z=o.z,r=o.rotation*Math.PI/180,c=objColors[o.kind];if(this.mode==="2d"){this.poly([[x-.22,y+.01,z-.22],[x+.22,y+.01,z-.22],[x+.22,y+.01,z+.22],[x-.22,y+.01,z+.22]],c,id,"object");return;}
- if(o.kind==="tree"||o.kind==="pine"){this.cube(x,y,z,.14*k,1.35*k,.14*k,"#71513a",id);this.cone(x,y+.7*k,z,.64*k,1.6*k,c,id);if(o.kind==="pine")this.cone(x,y+1.45*k,z,.46*k,1.35*k,c,id);}
+ poly(verts,color,id,type,light=1,material=null,normalHint=null){
+  const p=verts.map(v=>this.project(...v));if(p.every(v=>v[0]<-15)||p.every(v=>v[0]>this.canvas.width+15)||p.every(v=>v[1]<-15)||p.every(v=>v[1]>this.canvas.height+15))return;
+  const face={p,color,id,type,material,depth:p.reduce((sum,a)=>sum+a[2],0)/p.length,light};
+  if(this.lightingState){
+    const L=root.WorldLighting,n=normalHint||L.normal(verts),fields=this.lightFields,o=this.currentObject;
+    let cell=type==="tile"||type==="side"?id:o?Math.floor(o.z)*this.mapSize[0]+Math.floor(o.x):-1;
+    const shadow=type==="tile"?fields.shadow[cell]||0:0,lamp=fields.lamps[cell]||0;
+    const e=o?.kind==="lamp"&&color==="#e8cd86"&&this.environment.lampLights!==false;
+    face.illumination=L.shade(n,this.lightingState,shadow,lamp,e).map(v=>v*(type==="tile"?light:1));
+  }
+  this.faces.push(face);
+ }
+ cube(x,y,z,w,h,d,col,id,rotation=0){const c=Math.cos(rotation),s=Math.sin(rotation);const q=(a,b,cc)=>[x+a*c-cc*s,y+b,z+a*s+cc*c];const v=[q(-w/2,0,-d/2),q(w/2,0,-d/2),q(w/2,0,d/2),q(-w/2,0,d/2),q(-w/2,h,-d/2),q(w/2,h,-d/2),q(w/2,h,d/2),q(-w/2,h,d/2)];for(const [ix,l] of [[[4,5,6,7],1],[[0,1,5,4],.74],[[1,2,6,5],.89],[[2,3,7,6],.78],[[3,0,4,7],.62]]){const verts=ix.map(i=>v[i]);this.poly(verts,col,id,"object",l,null,this.lightingState?root.WorldLighting.normal(verts,[x,y+h/2,z]):null);}}
+ cone(x,y,z,r,h,col,id){const top=[x,y+h,z];for(let i=0;i<8;i++){const a=i*Math.PI/4,b=(i+1)*Math.PI/4;const verts=[[x+Math.cos(a)*r,y,z+Math.sin(a)*r],[x+Math.cos(b)*r,y,z+Math.sin(b)*r],top];this.poly(verts,col,id,"object",.76+.22*Math.cos(a),null,this.lightingState?root.WorldLighting.normal(verts,[x,y+h*.35,z]):null);}}
+ object(m,o){const y=World3D.height(m,o.x,o.z)+o.y,k=o.scale,id=o.id,x=o.x,z=o.z,r=o.rotation*Math.PI/180,c=this.environment?.season==="autumn"&&o.kind==="tree"?"#a88445":objColors[o.kind];if(this.mode==="2d"){this.poly([[x-.22,y+.01,z-.22],[x+.22,y+.01,z-.22],[x+.22,y+.01,z+.22],[x-.22,y+.01,z+.22]],c,id,"object");return;}
+ if(o.kind==="tree"||o.kind==="pine"){this.cube(x,y,z,.14*k,1.35*k,.14*k,"#71513a",id);this.cone(x,y+.7*k,z,.64*k,1.6*k,c,id);if(o.kind==="pine")this.cone(x,y+1.45*k,z,.46*k,1.35*k,c,id);if(this.lightingState&&this.environment.season==="winter")this.cone(x,y+(o.kind==="pine"?2.0:1.35)*k,z,.32*k,.80*k,"#d3dfe4",id);}
  else if(o.kind==="rock"){this.cube(x,y,z,.7*k,.45*k,.54*k,c,id,r);this.cone(x,y+.33*k,z,.39*k,.18*k,c,id);}
- else if(o.kind==="house"){this.cube(x,y,z,1.6*k,1.35*k,1.3*k,c,id,r);const q=(a,b,d)=>[x+a*Math.cos(r)-d*Math.sin(r),y+b,z+a*Math.sin(r)+d*Math.cos(r)];const p=[q(-.9*k,1.35*k,-.75*k),q(.9*k,1.35*k,-.75*k),q(.9*k,1.35*k,.75*k),q(-.9*k,1.35*k,.75*k),q(0,2*k,-.75*k),q(0,2*k,.75*k)];for(const f of [[0,3,5,4],[1,2,5,4],[0,1,4],[2,3,5]])this.poly(f.map(i=>p[i]),"#6b4d40",id,"object",.9);}
+ else if(o.kind==="house"){this.cube(x,y,z,1.6*k,1.35*k,1.3*k,c,id,r);const q=(a,b,d)=>[x+a*Math.cos(r)-d*Math.sin(r),y+b,z+a*Math.sin(r)+d*Math.cos(r)];const p=[q(-.9*k,1.35*k,-.75*k),q(.9*k,1.35*k,-.75*k),q(.9*k,1.35*k,.75*k),q(-.9*k,1.35*k,.75*k),q(0,2*k,-.75*k),q(0,2*k,.75*k)];for(const f of [[0,3,5,4],[1,2,5,4],[0,1,4],[2,3,5]]){const verts=f.map(i=>p[i]);this.poly(verts,this.environment?.season==="winter"?"#b6c6d0":"#6b4d40",id,"object",.9,null,this.lightingState?root.WorldLighting.normal(verts,[x,y+1.25*k,z]):null);}}
  else if(o.kind==="car"){this.cube(x,y,z,.74*k,.3*k,1.36*k,c,id,r);this.cube(x,y+.3*k,z,.64*k,.33*k,.64*k,"#415d68",id,r);}
  else if(o.kind==="lamp"){this.cube(x,y,z,.08*k,2.1*k,.08*k,"#a4aaa0",id);this.cube(x,y+2.1*k,z,.34*k,.12*k,.18*k,"#e8cd86",id);}
  else if(o.kind==="model"){const a=m.assets.find(a=>a.id===o.asset);if(!a)return;
@@ -33,9 +44,9 @@ class EditorRenderer{
   const c=this.overviewCanvas||(this.overviewCanvas=document.createElement("canvas"));
   if(c.width!==m.width)c.width=m.width;if(c.height!==m.height)c.height=m.height;
   const layer=c.getContext("2d"),image=layer.createImageData(m.width,m.height),data=image.data;
-  const light=Math.max(.22,daylight);
+  const light=Math.max(.22,daylight),colors=root.WorldLighting?Object.fromEntries(Object.keys(palette).map(k=>[k,root.WorldLighting.rgb(root.WorldLighting.terrain(k,m.environment.season)).map(v=>v*255)])):paletteRGB;
   for(let z=0,i=0;z<m.height;z++)for(let x=0;x<m.width;x++,i++){
-    const rgb=paletteRGB[m.tiles[i]],f=light*(.85+((x*13+z*31)%9)*.018),j=i*4;
+    const rgb=colors[m.tiles[i]],f=light*(.85+((x*13+z*31)%9)*.018),j=i*4;
     data[j]=rgb[0]*f;data[j+1]=rgb[1]*f;data[j+2]=rgb[2]*f;data[j+3]=255;
   }
   layer.putImageData(image,0,0);const p=this.project(0,0,0),ctx=this.ctx;
@@ -43,26 +54,27 @@ class EditorRenderer{
   if(Number.isInteger(hover)&&hover>=0&&hover<m.tiles.length){const q=this.project(hover%m.width,0,Math.floor(hover/m.width));ctx.strokeStyle="#f3d9a0";ctx.lineWidth=1;ctx.strokeRect(q[0],q[1],this.zoom,this.zoom);}
   ctx.restore();this.stats.chunks=this.stats.totalChunks;this.stats.tiles=m.tiles.length;return true;
  }
- draw(m,selected,hover,time=0){const started=performance.now(),{ctx,canvas}=this;this.faces=[];this.mapSize=[m.width,m.height];this.stats={chunks:0,totalChunks:Math.ceil(m.width/16)*Math.ceil(m.height/16),tiles:0,objects:0,ms:0};this.modelBudget=100000;const daylight=Math.max(.2,Math.cos((m.environment.hour-12)*Math.PI/12)*.4+.6)*m.environment.light;const sky=ctx.createLinearGradient(0,0,0,canvas.height);sky.addColorStop(0,tint("#7eafb7",daylight));sky.addColorStop(1,tint("#1b3437",daylight));ctx.fillStyle=sky;ctx.fillRect(0,0,canvas.width,canvas.height);
+ draw(m,selected,hover,time=0){const started=performance.now(),{ctx,canvas}=this;this.faces=[];this.mapSize=[m.width,m.height];this.stats={chunks:0,totalChunks:Math.ceil(m.width/16)*Math.ceil(m.height/16),tiles:0,objects:0,ms:0};this.modelBudget=100000;this.environment=m.environment;this.currentObject=null;this.lightingState=this.quality&&root.WorldLighting&&this.mode==="3d"&&this.zoom>=4?root.WorldLighting.sun(m.environment):null;this.lightFields=this.lightingState?root.WorldLighting.fields(m,this.lightingState,m.environment):null;const daylight=Math.max(.2,Math.cos((m.environment.hour-12)*Math.PI/12)*.4+.6)*m.environment.light;const sky=ctx.createLinearGradient(0,0,0,canvas.height);sky.addColorStop(0,this.lightingState?"rgb("+this.lightingState.sky.join(",")+")":tint("#7eafb7",daylight));sky.addColorStop(1,this.lightingState?"rgb("+this.lightingState.horizon.join(",")+")":tint("#1b3437",daylight));ctx.fillStyle=sky;ctx.fillRect(0,0,canvas.width,canvas.height);
  const overview=this.rasterOverview(m,daylight,hover);
  if(!overview)for(let z0=0;z0<m.height;z0+=16)for(let x0=0;x0<m.width;x0+=16){
  const x1=Math.min(x0+16,m.width),z1=Math.min(z0+16,m.height);
  if(!this.visibleBox(x0,this.mode==="2d"?0:-8,z0,x1,this.mode==="2d"?0:24,z1))continue;
  this.stats.chunks++;this.stats.tiles+=(x1-x0)*(z1-z0);
- for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++){const i=z*m.width+x,h=this.mode==="2d"?0:m.heights[i],color=palette[m.tiles[i]],id=i;
- if(this.mode==="3d")for(const [nx,nz,edge] of [[x-1,z,[[x,z],[x,z+1]]],[x+1,z,[[x+1,z],[x+1,z+1]]],[x,z-1,[[x,z],[x+1,z]]],[x,z+1,[[x,z+1],[x+1,z+1]]]]){const n=World3D.idx(m,nx,nz),low=n<0?Math.min(-.4,h):m.heights[n];if(low<h-.001){const [[ax,az],[bx,bz]]=edge;this.poly([[ax,low,az],[bx,low,bz],[bx,h,bz],[ax,h,az]],"#665b4b",id,"side",.8);}}
- this.poly([[x,h,z],[x+1,h,z],[x+1,h,z+1],[x,h,z+1]],color,id,"tile",.85+((x*13+z*31)%9)*.018);}}
+ for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++){const i=z*m.width+x,h=this.mode==="2d"?0:m.heights[i],color=root.WorldLighting?root.WorldLighting.terrain(m.tiles[i],m.environment.season):palette[m.tiles[i]],id=i;
+ if(this.mode==="3d")for(const [nx,nz,edge] of [[x-1,z,[[x,z],[x,z+1]]],[x+1,z,[[x+1,z],[x+1,z+1]]],[x,z-1,[[x,z],[x+1,z]]],[x,z+1,[[x,z+1],[x+1,z+1]]]]){const n=World3D.idx(m,nx,nz),low=n<0?Math.min(-.4,h):m.heights[n];if(low<h-.001){const [[ax,az],[bx,bz]]=edge;this.poly([[ax,low,az],[bx,low,bz],[bx,h,bz],[ax,h,az]],"#665b4b",id,"side",.8,null,[nx-x,0,nz-z]);}}
+ const material=this.lightingState?{color:root.WorldLighting.rgb(color),texture:root.WorldLighting.texture(m.tiles[i],m.environment.season||"summer"),uv:[[x/2,z/2],[(x+1)/2,z/2],[(x+1)/2,(z+1)/2],[x/2,(z+1)/2]]}:null;
+ this.poly([[x,h,z],[x+1,h,z],[x+1,h,z+1],[x,h,z+1]],color,id,"tile",.85+((x*13+z*31)%9)*.018,material,[0,1,0]);}}
  for(const o of m.objects){
    if(o.kind!=="model"){const y=this.mode==="2d"?0:World3D.height(m,o.x,o.z)+o.y,k=o.scale;
    if(!this.visibleBox(o.x-k,y,o.z-k,o.x+k,y+(this.mode==="2d"?0:3*k),o.z+k))continue;}
-   this.stats.objects++;this.object(m,o);
+   this.stats.objects++;this.currentObject=o;this.object(m,o);
  }
- this.faces.sort((a,b)=>a.depth-b.depth);
+ this.currentObject=null;this.faces.sort((a,b)=>a.depth-b.depth);
  if(this.gpu?.needsRebuild){this.gpu=null;this.gpuAttempted=false;}
  if(!overview&&this.gpuEnabled&&!this.gpu&&root.GPUViewport&&!this.gpuAttempted){this.gpuAttempted=true;this.gpu=root.GPUViewport.create(()=>this.onInvalidate?.());}
  let frame=null;if(!overview&&this.gpuEnabled&&this.gpu){try{frame=this.gpu.render(this.faces,canvas.width,canvas.height,daylight,this.grid&&this.zoom>=4,selected,hover);}catch{this.gpu=null;}}
  this.backend=overview?"Raster 2D":frame?"WebGL2":"Canvas 2D";
- if(frame)ctx.drawImage(frame,0,0);else for(const f of this.faces){ctx.beginPath();f.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=tint(f.color,Math.max(.22,daylight)*f.light);ctx.fill();const highlighted=(f.type==="object"&&f.id===selected)||(f.type==="tile"&&f.id===hover);if(highlighted||this.grid&&this.zoom>=4&&f.type==="tile"){ctx.strokeStyle=highlighted?"#f3d9a0":"#15232936";ctx.lineWidth=highlighted?2:0.65;ctx.stroke();}}
+ if(frame)ctx.drawImage(frame,0,0);else for(const f of this.faces){ctx.beginPath();f.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=f.illumination?"rgb("+root.WorldLighting.rgb(f.color).map((v,i)=>Math.min(255,Math.round(v*f.illumination[i]*255))).join(",")+")":tint(f.color,Math.max(.22,daylight)*f.light);ctx.fill();const highlighted=(f.type==="object"&&f.id===selected)||(f.type==="tile"&&f.id===hover);if(highlighted||this.grid&&this.zoom>=4&&f.type==="tile"){ctx.strokeStyle=highlighted?"#f3d9a0":"#15232936";ctx.lineWidth=highlighted?2:0.65;ctx.stroke();}}
  if(m.environment.weather==="fog"){ctx.fillStyle="rgba(196,214,214,.26)";ctx.fillRect(0,0,canvas.width,canvas.height);}
  if(!this.weatherOverlay&&(m.environment.weather==="rain"||m.environment.weather==="snow")){const snow=m.environment.weather==="snow";ctx.strokeStyle=snow?"#e6f2f2b5":"#a3d3e29c";ctx.lineWidth=snow?2:1;ctx.beginPath();for(let i=0;i<130;i++){const speed=snow?.025:.4,x=((i*137.3+time*m.environment.wind*.04)%canvas.width+canvas.width)%canvas.width,y=(i*81.7+time*speed)%canvas.height;ctx.moveTo(x,y);ctx.lineTo(x+m.environment.wind*(snow?3:10),y+(snow?2:13));}ctx.stroke();}
  this.stats.ms=performance.now()-started;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-alpha.3 — light and seasons
+
+- Seasonal terrain and foliage colors, procedural surface detail, winter ground and roofs.
+- Adjustable sun azimuth and time of day, face lighting, approximate ground shadows and warm street lighting.
+- High/fast viewport quality, improved weather particle distribution, optional environment fields with backward-compatible defaults.
+- Bevy seasonal terrain palette and example scene sunlight and point lights.
+
 ## 2.0.0-alpha.2 — larger worlds and terrain tools
 
 - Up to 256×256 maps across editor, CSV loader and Bevy parser.

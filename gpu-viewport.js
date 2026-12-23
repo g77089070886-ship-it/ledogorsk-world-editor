@@ -24,7 +24,7 @@ function pack(faces,width,height,daylight,grid,selected,hover){
   const groups=new Map(),lines=[];
   function push(arr,p,col,uv,bias=0){arr.push(p[0]/width*2-1,1-p[1]/height*2,-p[2]/maxDepth-bias,...col,...uv);}
   for(const f of faces){
-    const color=(f.material?.color||rgb(f.color)).map(v=>Math.max(0,Math.min(1,v*Math.max(.22,daylight)*f.light)));
+    const color=(f.material?.color||rgb(f.color)).map((v,i)=>Math.max(0,Math.min(1,v*(f.illumination?f.illumination[i]:Math.max(.22,daylight)*f.light))));
     const texture=f.material?.texture||null,uv=f.material?.uv||[];
     if(!groups.has(texture))groups.set(texture,[]);
     const arr=groups.get(texture);

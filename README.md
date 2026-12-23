@@ -1,6 +1,6 @@
 # Ledogorsk World Editor
 
-**Open-source 3D world-building toolkit · v2.0.0-alpha.2**
+**Open-source 3D world-building toolkit · v2.0.0-alpha.3**
 
 An original, lightweight browser-based editor for independent game developers, with a standalone Rust CSV loader and an Bevy 0.20.1 integration (CI compilation passed). No proprietary Zombie Yard source code or assets are included.
 
@@ -16,6 +16,8 @@ An original, lightweight browser-based editor for independent game developers, w
 Controls: left mouse button edits, right-drag rotates, middle/Shift-drag pans, WASD pans, scroll zooms, Ctrl+Z undoes, Ctrl+Y redoes. 2D mode provides a straight overhead view. The object inspector edits coordinates, elevation offset, rotation, and scale. Russian and English UI are available.
 
 ## 2.0 alpha workspace
+
+Alpha 3 introduces summer, autumn and winter palettes, directional sunlight, adjustable sun angle, warm night lighting, approximate terrain shadows and procedural detail textures. High-quality 3D mode uses these effects; switch Quality off for fast editing. At distant zoom the renderer automatically uses simpler materials. The ground shadows are a lightweight approximation, not full shadow mapping or a PBR material system. Optional environment settings are preserved in v2 JSON and default safely on older maps. The Bevy example uses the exported season, sunlight direction and night lamps; the game can implement its own lighting system.
 
 Alpha 2 extends the maximum map size to 256×256 (65,536 cells) in the editor, classic Rust CSV reader and Bevy JSON parser. The viewport skips off-screen 16×16 terrain chunks and built-in objects, suppresses fine grid lines when zoomed far out, and reports processed chunks and CPU frame time. Far-zoom 2D maps larger than 128×128 use a pixel-raster overview, preserving exact tile picking without generating the entire terrain mesh. 3D overview still processes all visible tiles; infinite streaming is not implemented. Circle/square terrain brushes support paint radius, target elevation and deterministic noise. A large built-in demo is available. Large maps require this version or newer; the existing 1.0 parser cannot open dimensions above 128.
 

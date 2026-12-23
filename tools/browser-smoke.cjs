@@ -1,12 +1,22 @@
 const {chromium}=require("playwright");const fs=require("fs"),path=require("path"),assert=require("assert/strict");
-(async()=>{const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+(async()=>{const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:["--no-sandbox"]});
 const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});const errors=[];page.on("pageerror",e=>errors.push(e.message));
 await page.goto("file://"+path.resolve(__dirname,"../index.html"));await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("objects"));
 await page.waitForFunction(()=>/WebGL2|Canvas/.test(document.querySelector("#gpu").textContent));
 console.log("Initial graphics backend:",await page.locator("#gpu").innerText());
 await page.locator("#lang").click();await page.locator(".scene-object").first().click();await page.waitForTimeout(400);
-fs.mkdirSync("screenshots",{recursive:true});const shot=await page.screenshot({path:"screenshots/ledogorsk-2-alpha.jpg",type:"jpeg",quality:83});
-const b64=shot.toString("base64");for(let i=0;i<b64.length;i+=4000)console.log("EDITOR_SHOT_"+String(i/4000).padStart(3,"0")+":"+b64.slice(i,i+4000));
+fs.mkdirSync("screenshots",{recursive:true});
+async function capture(name){const shot=await page.screenshot({path:"screenshots/alpha3-"+name+".jpg",type:"jpeg",quality:83});const b64=shot.toString("base64");for(let i=0;i<b64.length;i+=4000)console.log("ALPHA3_SHOT_"+name+"_"+String(i/4000).padStart(3,"0")+":"+b64.slice(i,i+4000));}
+async function canvas(){await page.waitForTimeout(400);return page.locator("#map").screenshot();}
+async function hour(value){await page.locator("#hour").evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event("change",{bubbles:true}));},value);}
+await page.locator("#season").selectOption("winter");await hour(14);
+const winter=await canvas();await page.locator("#quality").click();const fast=await canvas();assert.ok(!winter.equals(fast),"quality changes viewport");
+await page.locator("#quality").click();const shaded=await canvas();await page.locator("#shadows").uncheck();assert.ok(!shaded.equals(await canvas()),"terrain shadows change viewport");await page.locator("#shadows").check();
+await page.waitForTimeout(400);await capture("day");
+await hour(22);await page.locator("#lampLights").check();const lamps=await canvas();await page.locator("#lampLights").uncheck();assert.ok(!lamps.equals(await canvas()),"street lights change viewport");await page.locator("#lampLights").check();
+await page.locator("#weather").selectOption("snow");await page.waitForTimeout(400);await capture("night");
+await page.locator("#weather").selectOption("clear");await page.locator("#season").selectOption("summer");await hour(14);
+console.log("PASS: seasonal rendering, quality, shadows and night lights");
 await page.locator("#lang").click();
 await page.locator("#gpu").click();await page.waitForFunction(()=>document.querySelector("#gpu").textContent.includes("Canvas"));
 await page.locator("#gpu").click();
