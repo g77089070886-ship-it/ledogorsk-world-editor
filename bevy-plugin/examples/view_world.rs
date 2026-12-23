@@ -15,7 +15,7 @@ fn setup(mut commands: Commands, world: Res<LedogorskWorld>) {
     commands.spawn((Camera3d::default(),Transform::from_translation(center+Vec3::new(extent*0.7,extent*0.85,extent*0.9)).looking_at(center,Vec3::Y)));
     let strength=e.sun_strength();
     let direction=e.sun_direction();
-    commands.spawn((DirectionalLight { illuminance:(180.0+strength*12000.0)*e.light, color:if strength>0.05 {Color::srgb(1.0,0.85,0.68)}else{Color::srgb(0.37,0.48,0.80)}, shadows_enabled:e.shadows&&strength>0.05,..default() }, Transform::from_translation(direction*100.0).looking_at(Vec3::ZERO,if direction.y>0.99 {Vec3::Z}else{Vec3::Y})));
+    commands.spawn((DirectionalLight { illuminance:(180.0+strength*12000.0)*e.light, color:if strength>0.05 {Color::srgb(1.0,0.85,0.68)}else{Color::srgb(0.37,0.48,0.80)}, shadow_maps_enabled:e.shadows&&strength>0.05,..default() }, Transform::from_translation(direction*100.0).looking_at(Vec3::ZERO,if direction.y>0.99 {Vec3::Z}else{Vec3::Y})));
     if e.lamp_lights && strength<0.25 {
         for o in w.objects.iter().filter(|o|o.kind=="lamp").take(64) {
             commands.spawn((PointLight { intensity:1800.0,range:6.0,color:Color::srgb(1.0,0.62,0.25),..default() }, Transform::from_xyz(o.x,w.height_at(o.x,o.z)+o.y+2.2*o.scale,o.z)));
