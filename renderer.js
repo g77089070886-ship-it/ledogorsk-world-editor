@@ -1,6 +1,7 @@
 (function(root){
 "use strict";
 const palette={grass:"#68864e",road:"#8b8c80",water:"#367b98",forest:"#325a40",building:"#a28b76"};
+const paletteRGB=Object.fromEntries(Object.entries(palette).map(([k,hex])=>{const n=parseInt(hex.slice(1),16);return[k,[(n>>16)&255,(n>>8)&255,n&255]];}));
 const objColors={tree:"#4e854a",pine:"#315c49",rock:"#a5aba9",house:"#b88461",car:"#7b9bba",lamp:"#bcbfb0",model:"#c1a6cd"};
 function tint(hex,f){const n=parseInt(hex.slice(1),16),c=s=>Math.max(0,Math.min(255,Math.round(((n>>s)&255)*f)));return "rgb("+[c(16),c(8),c(0)].join(",")+")";}
 class EditorRenderer{
@@ -27,8 +28,24 @@ class EditorRenderer{
  if(this.modelBudget<=0){this.cube(x,y,z,k,k,k,c,id,r);return;}const v=a.vertices,p=[];for(let i=0;i<v.length;i+=3)p.push([x+k*(v[i]*Math.cos(r)-v[i+2]*Math.sin(r)),y+k*v[i+1],z+k*(v[i]*Math.sin(r)+v[i+2]*Math.cos(r))]);const step=Math.max(3,Math.ceil(a.indices.length/Math.max(3,Math.min(this.modelBudget*3,this.gpuEnabled?24000:9000))/3)*3);let surfaceIndex=0;
  for(let i=0;i<a.indices.length;i+=step){const ix=a.indices.slice(i,i+3);if(ix.length!==3)continue;if(this.modelBudget--<=0)break;while(a.surfaces&&surfaceIndex<a.surfaces.length-1&&i>=a.surfaces[surfaceIndex].start+a.surfaces[surfaceIndex].count)surfaceIndex++;const surface=a.surfaces?.[surfaceIndex];const material=surface?{color:surface.color,texture:surface.texture===null?null:a.textures[surface.texture],uv:ix.map(id=>a.uvs.slice(id*2,id*2+2))}:null;const color=surface?"#"+surface.color.map(n=>Math.round(n*255).toString(16).padStart(2,"0")).join(""):c;this.poly(ix.map(i=>p[i]),color,id,"object",surface?1:.8+(i%7)*.025,material);}}
  }
+ rasterOverview(m,daylight,hover){
+  if(typeof document==="undefined"||this.mode!=="2d"||Math.abs(this.yaw)>1e-9||this.zoom>3.4||m.width*m.height<=16384)return false;
+  const c=this.overviewCanvas||(this.overviewCanvas=document.createElement("canvas"));
+  if(c.width!==m.width)c.width=m.width;if(c.height!==m.height)c.height=m.height;
+  const layer=c.getContext("2d"),image=layer.createImageData(m.width,m.height),data=image.data;
+  const light=Math.max(.22,daylight);
+  for(let z=0,i=0;z<m.height;z++)for(let x=0;x<m.width;x++,i++){
+    const rgb=paletteRGB[m.tiles[i]],f=light*(.85+((x*13+z*31)%9)*.018),j=i*4;
+    data[j]=rgb[0]*f;data[j+1]=rgb[1]*f;data[j+2]=rgb[2]*f;data[j+3]=255;
+  }
+  layer.putImageData(image,0,0);const p=this.project(0,0,0),ctx=this.ctx;
+  ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(c,p[0],p[1],m.width*this.zoom,m.height*this.zoom);
+  if(Number.isInteger(hover)&&hover>=0&&hover<m.tiles.length){const q=this.project(hover%m.width,0,Math.floor(hover/m.width));ctx.strokeStyle="#f3d9a0";ctx.lineWidth=1;ctx.strokeRect(q[0],q[1],this.zoom,this.zoom);}
+  ctx.restore();this.stats.chunks=this.stats.totalChunks;this.stats.tiles=m.tiles.length;return true;
+ }
  draw(m,selected,hover,time=0){const started=performance.now(),{ctx,canvas}=this;this.faces=[];this.mapSize=[m.width,m.height];this.stats={chunks:0,totalChunks:Math.ceil(m.width/16)*Math.ceil(m.height/16),tiles:0,objects:0,ms:0};this.modelBudget=100000;const daylight=Math.max(.2,Math.cos((m.environment.hour-12)*Math.PI/12)*.4+.6)*m.environment.light;const sky=ctx.createLinearGradient(0,0,0,canvas.height);sky.addColorStop(0,tint("#7eafb7",daylight));sky.addColorStop(1,tint("#1b3437",daylight));ctx.fillStyle=sky;ctx.fillRect(0,0,canvas.width,canvas.height);
- for(let z0=0;z0<m.height;z0+=16)for(let x0=0;x0<m.width;x0+=16){
+ const overview=this.rasterOverview(m,daylight,hover);
+ if(!overview)for(let z0=0;z0<m.height;z0+=16)for(let x0=0;x0<m.width;x0+=16){
  const x1=Math.min(x0+16,m.width),z1=Math.min(z0+16,m.height);
  if(!this.visibleBox(x0,this.mode==="2d"?0:-8,z0,x1,this.mode==="2d"?0:24,z1))continue;
  this.stats.chunks++;this.stats.tiles+=(x1-x0)*(z1-z0);
@@ -42,9 +59,9 @@ class EditorRenderer{
  }
  this.faces.sort((a,b)=>a.depth-b.depth);
  if(this.gpu?.needsRebuild){this.gpu=null;this.gpuAttempted=false;}
- if(this.gpuEnabled&&!this.gpu&&root.GPUViewport&&!this.gpuAttempted){this.gpuAttempted=true;this.gpu=root.GPUViewport.create(()=>this.onInvalidate?.());}
- let frame=null;if(this.gpuEnabled&&this.gpu){try{frame=this.gpu.render(this.faces,canvas.width,canvas.height,daylight,this.grid&&this.zoom>=4,selected,hover);}catch{this.gpu=null;}}
- this.backend=frame?"WebGL2":"Canvas 2D";
+ if(!overview&&this.gpuEnabled&&!this.gpu&&root.GPUViewport&&!this.gpuAttempted){this.gpuAttempted=true;this.gpu=root.GPUViewport.create(()=>this.onInvalidate?.());}
+ let frame=null;if(!overview&&this.gpuEnabled&&this.gpu){try{frame=this.gpu.render(this.faces,canvas.width,canvas.height,daylight,this.grid&&this.zoom>=4,selected,hover);}catch{this.gpu=null;}}
+ this.backend=overview?"Raster 2D":frame?"WebGL2":"Canvas 2D";
  if(frame)ctx.drawImage(frame,0,0);else for(const f of this.faces){ctx.beginPath();f.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=tint(f.color,Math.max(.22,daylight)*f.light);ctx.fill();const highlighted=(f.type==="object"&&f.id===selected)||(f.type==="tile"&&f.id===hover);if(highlighted||this.grid&&this.zoom>=4&&f.type==="tile"){ctx.strokeStyle=highlighted?"#f3d9a0":"#15232936";ctx.lineWidth=highlighted?2:0.65;ctx.stroke();}}
  if(m.environment.weather==="fog"){ctx.fillStyle="rgba(196,214,214,.26)";ctx.fillRect(0,0,canvas.width,canvas.height);}
  if(!this.weatherOverlay&&(m.environment.weather==="rain"||m.environment.weather==="snow")){const snow=m.environment.weather==="snow";ctx.strokeStyle=snow?"#e6f2f2b5":"#a3d3e29c";ctx.lineWidth=snow?2:1;ctx.beginPath();for(let i=0;i<130;i++){const speed=snow?.025:.4,x=((i*137.3+time*m.environment.wind*.04)%canvas.width+canvas.width)%canvas.width,y=(i*81.7+time*speed)%canvas.height;ctx.moveTo(x,y);ctx.lineTo(x+m.environment.wind*(snow?3:10),y+(snow?2:13));}ctx.stroke();}

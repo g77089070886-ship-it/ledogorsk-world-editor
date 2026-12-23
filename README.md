@@ -17,7 +17,7 @@ Controls: left mouse button edits, right-drag rotates, middle/Shift-drag pans, W
 
 ## 2.0 alpha workspace
 
-Alpha 2 extends the maximum map size to 256×256 (65,536 cells) in the editor, classic Rust CSV reader and Bevy JSON parser. The viewport skips off-screen 16×16 terrain chunks and built-in objects, suppresses fine grid lines when zoomed far out, and reports processed chunks and CPU frame time. It still processes all visible tiles in a full-map overview, not indefinite streaming. Circle/square terrain brushes support paint radius, target elevation and deterministic noise. A large built-in demo is available. Large maps require this version or newer; the existing 1.0 parser cannot open dimensions above 128.
+Alpha 2 extends the maximum map size to 256×256 (65,536 cells) in the editor, classic Rust CSV reader and Bevy JSON parser. The viewport skips off-screen 16×16 terrain chunks and built-in objects, suppresses fine grid lines when zoomed far out, and reports processed chunks and CPU frame time. Far-zoom 2D maps larger than 128×128 use a pixel-raster overview, preserving exact tile picking without generating the entire terrain mesh. 3D overview still processes all visible tiles; infinite streaming is not implemented. Circle/square terrain brushes support paint radius, target elevation and deterministic noise. A large built-in demo is available. Large maps require this version or newer; the existing 1.0 parser cannot open dimensions above 128.
 
 - Docked asset catalog with generated geometry previews and search.
 - Scene hierarchy grouped by object kind, with search and editor-only group visibility.

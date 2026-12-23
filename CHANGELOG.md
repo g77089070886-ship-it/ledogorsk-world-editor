@@ -5,7 +5,7 @@
 - Up to 256×256 maps across editor, CSV loader and Bevy parser.
 - Conservative viewport culling of terrain chunks and built-in objects; auto-fit, precise 2D picking, visible chunk and CPU timing counter.
 - Circle and square terrain brushes, paint radius, fixed target elevation, deterministic noise, patch-local sculpting.
-- Large demo map, improved GPU context restoration path. Existing maps remain compatible; maps larger than 128 require Alpha 2 or newer.
+- Large demo map, fast pixel-raster 2D overview, improved GPU context restoration path. Existing maps remain compatible; maps larger than 128 require Alpha 2 or newer.
 
 
 ## 2.0.0-alpha.1 — development preview
