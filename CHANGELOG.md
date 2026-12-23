@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.6.0 — development preview (2026-12-23)
+
+- Added software-rendered isometric viewport, orbit/pan/zoom and 2D view.
+- Added version 2 project format with elevations, transformable objects, mesh geometry and environment metadata.
+- Added terrain brushes, seeded hills and vegetation, GLB/embedded GLTF and local Overpass JSON import.
+- Added environment previews, Russian interface, local autosave, online update check.
+- Added experimental Bevy 0.20.1 plugin and viewer example.
+- Retained legacy CSV exports and v1 project import.
+- Added model, terrain and renderer tests and CI browser/Bevy checks.
+
+Validation: 16 Node tests passed locally; actual example viewport rasterized and visually checked. Full browser smoke test and Rust/Bevy compilation require a working Chromium and Rust toolchain, which were unavailable in the development environment.
+
+## 0.1.0
+
+Offline 2D editor, JSON/CSV export, undo/redo, Rust CSV reader.

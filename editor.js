@@ -1,35 +1,61 @@
 (() => {
-  const M=WorldMap, $=id=>document.getElementById(id);
-  const colors={grass:"#638951",road:"#898b80",water:"#38677c",forest:"#315d42",building:"#ba8967"};
-  const canvas=$("map"),ctx=canvas.getContext("2d"),size=24;
-  let map=M.create(),tile="grass",tool="brush",past=[],future=[],gesture=null,focus=[0,0];
-  const copy=()=>M.validate(map);
-  function remember(previous){past.push(previous);if(past.length>100)past.shift();future=[];refresh();}
-  function refresh(){ $("width").value=map.width;$("height").value=map.height;$("undo").disabled=!past.length;$("redo").disabled=!future.length;$("status").textContent=map.width+" × "+map.height+" · "+map.tiles.length+" tiles";render(); }
-  function render(){
-    const w=map.width*size,h=map.height*size;
-    if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
-    map.tiles.forEach((t,i)=>{const x=i%map.width*size,y=Math.floor(i/map.width)*size;ctx.fillStyle=colors[t];ctx.fillRect(x,y,size,size);ctx.strokeStyle="#101a1a55";ctx.strokeRect(x+.5,y+.5,size-1,size-1);if(t==="forest"){ctx.fillStyle="#183c30";ctx.beginPath();ctx.arc(x+size/2,y+size/2,5,0,Math.PI*2);ctx.fill();}});
-    ctx.strokeStyle="#f4f4ca";ctx.lineWidth=2;ctx.strokeRect(focus[0]*size+2,focus[1]*size+2,size-4,size-4);ctx.lineWidth=1;
-  }
-  function replace(next){const before=copy();map=next;focus=[0,0];remember(before);}
-  for(const t of M.tiles){const b=document.createElement("button"),s=document.createElement("span");s.className="swatch";s.style.background=colors[t];b.append(s,t[0].toUpperCase()+t.slice(1));b.setAttribute("aria-pressed",String(t===tile));b.onclick=()=>{tile=t;for(const x of $("palette").children)x.setAttribute("aria-pressed",String(x===b));};$("palette").append(b);}
-  for(const t of ["brush","fill"])$(t).onclick=()=>{tool=t;for(const k of ["brush","fill"])$(k).setAttribute("aria-pressed",String(k===tool));};
-  function point(e){const r=canvas.getBoundingClientRect();return [Math.floor((e.clientX-r.left)*canvas.width/r.width/size),Math.floor((e.clientY-r.top)*canvas.height/r.height/size)];}
-  function valid([x,y]){return x>=0&&y>=0&&x<map.width&&y<map.height;}
-  function line(a,b){let [x,y]=a;const [xx,yy]=b;let dx=Math.abs(xx-x),dy=-Math.abs(yy-y),sx=x<xx?1:-1,sy=y<yy?1:-1,err=dx+dy,changed=false;while(true){changed=M.paint(map,x,y,tile)||changed;if(x===xx&&y===yy)break;const twice=2*err;if(twice>=dy){err+=dy;x+=sx;}if(twice<=dx){err+=dx;y+=sy;}}return changed;}
-  canvas.addEventListener("pointerdown",e=>{if(e.button!==0||gesture)return;const p=point(e);if(!valid(p))return;e.preventDefault();canvas.focus();focus=p;const before=copy();if(tool==="fill"){if(M.flood(map,...p,tile))remember(before);else render();return;}canvas.setPointerCapture(e.pointerId);gesture={id:e.pointerId,before,last:p,changed:M.paint(map,...p,tile)};render();});
-  canvas.addEventListener("pointermove",e=>{const p=point(e);if(!valid(p))return;focus=p;$("cursor").textContent="X "+p[0]+" · Y "+p[1];if(gesture&&gesture.id===e.pointerId){gesture.changed=line(gesture.last,p)||gesture.changed;gesture.last=p;}render();});
-  function finish(e){if(!gesture||gesture.id!==e.pointerId)return;const g=gesture;gesture=null;if(g.changed)remember(g.before);}
-  for(const name of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(name,finish);
-  canvas.addEventListener("keydown",e=>{let [x,y]=focus;const moves={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};if(moves[e.key]){e.preventDefault();const [dx,dy]=moves[e.key];if(valid([x+dx,y+dy]))focus=[x+dx,y+dy];render();}else if(e.code==="Space"){e.preventDefault();const before=copy();if(tool==="fill"?M.flood(map,x,y,tile):M.paint(map,x,y,tile))remember(before);}});
-  $("undo").onclick=()=>{if(!past.length)return;future.push(copy());map=past.pop();focus=[0,0];refresh();};
-  $("redo").onclick=()=>{if(!future.length)return;past.push(copy());map=future.pop();focus=[0,0];refresh();};
-  $("resize").onclick=()=>{try{replace(M.resize(map,Number($("width").value),Number($("height").value)));}catch(e){$("status").textContent=e.message;}};
-  $("sample").onclick=()=>{const a=M.create(24,18);for(let y=0;y<a.height;y++)for(let x=0;x<a.width;x++){if(x===11||y===8)M.paint(a,x,y,"road");else if(x<4&&y>9)M.paint(a,x,y,"water");else if((x<8&&y<6)||(x>18&&y>11))M.paint(a,x,y,"forest");else if((x===14||x===16)&&(y===4||y===11))M.paint(a,x,y,"building");}replace(a);};
-  function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-  $("save").onclick=()=>download("world.json",JSON.stringify(map,null,2),"application/json");
-  $("csv").onclick=()=>download("tiles.csv",M.csv(map),"text/csv");
-  $("open").onchange=async e=>{try{const file=e.target.files[0];if(file){if(file.size>2_000_000)throw new Error("File exceeds 2 MB.");replace(M.validate(JSON.parse(await file.text())));}}catch(err){$("status").textContent="Import failed: "+err.message;}finally{e.target.value="";}};
-  refresh();
+"use strict";
+const M=WorldMap,W=World3D,$=id=>document.getElementById(id),canvas=$("map"),R=new EditorRenderer(canvas),VERSION="0.6.0";
+const texts={subtitle:"РЕДАКТОР МИРА / 0.6",undo:"Отмена",redo:"Повтор",save:"Экспорт проекта",terrain:"Территория",paint:"Кисть",fill:"Заливка",sculpt:"Рельеф",raise:"Поднять",lower:"Опустить",smooth:"Сгладить",flatten:"Выровнять",radius:"Радиус",strength:"Сила",objects:"Объекты",select:"Выбрать / изменить",mesh:"Импорт GLB / GLTF",procedural:"Генерация",seed:"Сид",density:"Плотность",hills:"Создать холмы",trees:"Расставить растения",frame:"В кадр",grid:"Сетка",environment:"Окружение",hour:"Время суток",clear:"Ясно",fog:"Туман",rain:"Дождь",snow:"Снег",wind:"Ветер",light:"Яркость",inspector:"Свойства объекта",none:"Объект не выбран",rotation:"Поворот",scale:"Масштаб",delete:"Удалить объект",project:"Проект",width:"Ширина",height:"Высота",resize:"Размер карты",sample:"Пример мира",new:"Новый мир",open:"Открыть JSON",osm:"Импорт Overpass JSON",csv:"Экспорт CSV",terrainCsv:"CSV с высотами",updates:"Проверить обновления",controls:"WASD — ход · ПКМ — вращение · колесо — масштаб · ЛКМ — правка",grass:"Трава",road:"Дорога",water:"Вода",forest:"Лес",building:"Здание",tree:"Дерево",pine:"Сосна",rock:"Камень",house:"Дом",car:"Машина",lamp:"Фонарь",model:"Модель"};
+const originals=new Map();document.querySelectorAll("[data-i]").forEach(el=>originals.set(el,el.textContent));
+let locale="en",map=W.sample(),past=[],future=[],selected=null,hover=null,tile="grass",kind="tree",tool="paint",gesture=null,dirty=false,saveTimer=0,drawPending=false,savedYaw=R.yaw;
+try{const data=localStorage.getItem("ledogorsk.world.v2");if(data)map=W.validate(JSON.parse(data));locale=localStorage.getItem("ledogorsk.lang")==="ru"?"ru":"en";}catch{}
+const snapshot=()=>W.validate(map),t=(en,ru)=>locale==="ru"?ru:en;
+const colors={grass:"#68864e",road:"#8b8c80",water:"#367b98",forest:"#325a40",building:"#a28b76",tree:"#4e854a",pine:"#315c49",rock:"#a5aba9",house:"#b88461",car:"#7b9bba",lamp:"#bcbfb0",model:"#c1a6cd"};
+function toast(msg){$("status").textContent=msg;}
+function saveLater(){dirty=true;clearTimeout(saveTimer);$("autosave").textContent=t("Saving…","Сохранение…");saveTimer=setTimeout(()=>{try{localStorage.setItem("ledogorsk.world.v2",JSON.stringify(map));dirty=false;$("autosave").textContent=t("Saved locally","Сохранено локально");}catch{$("autosave").textContent=t("Export to save","Экспортируйте для сохранения");}},450);}
+function render(){if(drawPending)return;drawPending=true;requestAnimationFrame(()=>{drawPending=false;R.draw(map,selected,hover);});}
+function syncSize(){const r=canvas.getBoundingClientRect();if(r.width<1||r.height<1)return;const d=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);render();}
+function obj(){return map.objects.find(o=>o.id===selected);}
+function inspector(){const o=obj();$("selection").textContent=o?((locale==="ru"?texts[o.kind]||o.kind:o.kind)+" / "+o.id):t("No object selected","Объект не выбран");$("transform").hidden=!o;if(!o)return;for(const [id,key] of [["objX","x"],["objY","y"],["objZ","z"],["objRotation","rotation"],["objScale","scale"]])$(id).value=Number(o[key].toFixed(2));}
+function refresh(){if(!obj())selected=null;for(const k of ["width","height"])$(k).value=map[k];for(const k of ["hour","wind","light","weather"])$(k).value=map.environment[k];$("hourVal").textContent=String(Math.floor(map.environment.hour)%24).padStart(2,"0")+":"+String(Math.round((map.environment.hour%1)*60)).padStart(2,"0");const a=$("assets"),previous=a.value; a.replaceChildren(new Option("—",""),...map.assets.map(a=>new Option(a.name,a.id)));if(map.assets.some(a=>a.id===previous))a.value=previous;else if(map.assets.length)a.value=map.assets.at(-1).id;$("undo").disabled=!past.length;$("redo").disabled=!future.length;inspector();toast(map.width+" × "+map.height+" | "+map.objects.length+" "+t("objects","объектов")+(map.attribution?" | © OpenStreetMap":""));render();}
+function commit(before){past.push(before);if(past.length>25)past.shift();future=[];refresh();saveLater();}
+function replace(next,frame=true){const before=snapshot();map=next;selected=null;hover=null;if(frame)R.reset(map);commit(before);}
+function action(fn){try{const before=snapshot(),changed=fn();if(changed!==false)commit(before);}catch(e){toast(e.message);}}
+function setTool(v){tool=v;for(const el of document.querySelectorAll("[data-tool]"))el.setAttribute("aria-pressed",String(el.dataset.tool===v));render();}
+function buildPalette(){for(const [id,keys,handler] of [["palette",M.tiles,k=>{tile=k;setTool("paint");}],["objects",W.kinds,k=>{kind=k;setTool("object");}]]){const el=$(id);el.replaceChildren();for(const k of keys){const b=document.createElement("button"),s=document.createElement("span");s.className="swatch";s.style.background=colors[k];b.append(s,locale==="ru"?texts[k]:k.charAt(0).toUpperCase()+k.slice(1));b.setAttribute("aria-pressed",String(id==="palette"?tile===k:kind===k));b.onclick=()=>{handler(k);buildPalette();};el.append(b);}}}
+function language(){for(const [el,v] of originals)el.textContent=locale==="ru"?(texts[el.dataset.i]||v):v;$("lang").textContent=locale==="ru"?"EN":"RU";document.documentElement.lang=locale;buildPalette();refresh();}
+$("lang").onclick=()=>{locale=locale==="en"?"ru":"en";try{localStorage.setItem("ledogorsk.lang",locale);}catch{}language();};
+for(const b of document.querySelectorAll("[data-tool]"))b.onclick=()=>setTool(b.dataset.tool);
+function undo(){if(!past.length)return;future.push(snapshot());map=past.pop();selected=null;refresh();saveLater();}
+function redo(){if(!future.length)return;past.push(snapshot());map=future.pop();selected=null;refresh();saveLater();}
+$("undo").onclick=undo;$("redo").onclick=redo;
+function coords(e){const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height];}
+function pick(e,objects=false){return R.pick(...coords(e),objects);}
+function edit(i){if(i===null||i===undefined)return false;const x=i%map.width,z=Math.floor(i/map.width);if(tool==="paint")return M.paint(map,x,z,tile);if(tool==="fill")return M.flood(map,x,z,tile)>0;if(["raise","lower","smooth","flatten"].includes(tool))return W.sculpt(map,x,z,Number($("radius").value),Number($("strength").value),tool)>0;if(tool==="object"){if(kind==="model"&&!$("assets").value){toast(t("Import a model first","Сначала импортируйте модель"));return false;}const o=W.place(map,kind,x+.5,z+.5,$("assets").value);if(o){selected=o.id;return true;}return false;}return false;}
+canvas.addEventListener("contextmenu",e=>e.preventDefault());canvas.addEventListener("pointerdown",e=>{if(gesture)return;canvas.focus();canvas.setPointerCapture(e.pointerId);const p=coords(e);if(e.button===2||e.button===1||e.shiftKey){gesture={id:e.pointerId,type:e.button===2?"orbit":"pan",last:p};return;}if(e.button!==0)return;if(tool==="select"){selected=pick(e,true);inspector();render();return;}
+ const before=snapshot(),i=pick(e),changed=edit(i);if(tool==="fill"||tool==="object"){if(changed)commit(before);return;}gesture={id:e.pointerId,type:"edit",before,last:i,changed};render();});
+canvas.addEventListener("pointermove",e=>{const p=coords(e);if(gesture&&gesture.id===e.pointerId&&gesture.type!=="edit"){const dx=p[0]-gesture.last[0],dy=p[1]-gesture.last[1];if(gesture.type==="orbit"&&R.mode==="3d"){R.yaw+=dx*.008;R.pitch=W.clamp(R.pitch-dy*.006,.15,1.5);}else{const c=Math.cos(R.yaw),s=Math.sin(R.yaw),u=-dx/R.zoom,v=-dy/(R.zoom*Math.max(.2,Math.sin(R.mode==="2d"?Math.PI/2:R.pitch)));R.cx+=u*c+v*s;R.cz+=-u*s+v*c;}gesture.last=p;render();return;}
+ const i=pick(e);if(i!==hover){hover=i;if(i!==null)$("cursor").textContent="X "+i%map.width+" / Z "+Math.floor(i/map.width)+" / Y "+map.heights[i].toFixed(2);render();}
+ if(gesture&&gesture.id===e.pointerId&&gesture.type==="edit"&&i!==gesture.last&&i!==null){if(tool==="paint"&&gesture.last!==null){const a=[gesture.last%map.width,Math.floor(gesture.last/map.width)],b=[i%map.width,Math.floor(i/map.width)],steps=Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),1);for(let s=1;s<=steps;s++){const x=Math.round(a[0]+(b[0]-a[0])*s/steps),z=Math.round(a[1]+(b[1]-a[1])*s/steps);gesture.changed=M.paint(map,x,z,tile)||gesture.changed;}}else gesture.changed=edit(i)||gesture.changed;gesture.last=i;render();}});
+function end(e){if(!gesture||gesture.id!==e.pointerId)return;const g=gesture;gesture=null;if(g.type==="edit"&&g.changed)commit(g.before);}
+for(const evt of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(evt,end);
+canvas.addEventListener("wheel",e=>{e.preventDefault();R.zoom=W.clamp(R.zoom*Math.exp(-e.deltaY*.001),3,120);render();},{passive:false});
+canvas.addEventListener("keydown",e=>{const k=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&k==="z"){e.preventDefault();e.shiftKey?redo():undo();return;}if((e.ctrlKey||e.metaKey)&&k==="y"){e.preventDefault();redo();return;}const moves={w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]};if(moves[k]){e.preventDefault();const [u,v]=moves[k],c=Math.cos(R.yaw),s=Math.sin(R.yaw);R.cx+=(u*c+v*s)*.7;R.cz+=(-u*s+v*c)*.7;render();}if(e.key==="Delete"&&obj())$("delete").click();});
+$("view2").onclick=()=>{if(R.mode==="3d")savedYaw=R.yaw;R.mode="2d";R.yaw=0;$("view2").classList.add("active");$("view3").classList.remove("active");render();};
+$("view3").onclick=()=>{if(R.mode==="2d")R.yaw=savedYaw;R.mode="3d";$("view3").classList.add("active");$("view2").classList.remove("active");render();};
+$("frame").onclick=()=>{R.reset(map);render();};$("grid").onclick=()=>{R.grid=!R.grid;$("grid").setAttribute("aria-pressed",String(R.grid));render();};
+$("radius").oninput=()=>{$("radiusVal").value=$("radius").value;};
+for(const k of ["hour","wind","light","weather"]){$(k).onchange=()=>action(()=>{map.environment[k]=k==="weather"?$(k).value:Number($(k).value);});}
+for(const [id,key] of [["objX","x"],["objY","y"],["objZ","z"],["objRotation","rotation"],["objScale","scale"]])$(id).onchange=()=>{const o=obj(),value=Number($(id).value);if(!o||!Number.isFinite(value))return;action(()=>{const range={x:[0,map.width-.001],z:[0,map.height-.001],y:[-8,24],rotation:[-36000,36000],scale:[.1,8]}[key];o[key]=W.clamp(value,...range);});};
+$("delete").onclick=()=>action(()=>{if(!selected)return false;map.objects=map.objects.filter(o=>o.id!==selected);selected=null;});
+$("hills").onclick=()=>action(()=>W.hills(map,Number($("seed").value),3));
+$("trees").onclick=()=>action(()=>W.populate(map,Number($("seed").value),Number($("density").value))>0);
+$("resize").onclick=()=>{try{replace(W.resize(map,Number($("width").value),Number($("height").value)));}catch(e){toast(e.message);}};
+$("sample").onclick=()=>replace(W.sample());$("new").onclick=()=>replace(W.create(24,18));
+function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$("save").onclick=()=>download("ledogorsk-world.json",JSON.stringify(map,null,2),"application/json");
+$("csv").onclick=()=>download("tiles.csv",W.csv(map),"text/csv");$("terrainCsv").onclick=()=>download("terrain.csv",W.terrainCsv(map),"text/csv");
+function file(id,limit,handler){$(id).onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>limit)throw Error("File too large.");await handler(f);}catch(err){toast(err.message);}finally{e.target.value="";}};}
+file("open",30_000_000,async f=>replace(W.validate(JSON.parse(await f.text()))));
+file("osm",12_000_000,async f=>{replace(OsmImport.parse(JSON.parse(await f.text()),48,48));toast("OpenStreetMap © contributors · ODbL — retain attribution when using exported data.");});
+file("meshFile",12_000_000,async f=>{const next=MeshImport.parse(await f.arrayBuffer(),f.name);const before=snapshot();const a={...next,id:W.id(map.assets,"mesh")};const checked=W.validate({...map,assets:[...map.assets,a]});map=checked;commit(before);$("assets").value=a.id;kind="model";setTool("object");buildPalette();toast(t("Mesh imported. Click ground to place it.","Модель импортирована. Нажмите на карту."));});
+$("updates").onclick=async()=>{toast(t("Checking…","Проверка…"));try{const r=await fetch("https://raw.githubusercontent.com/g77089070886-ship-it/ledogorsk-world-editor/main/version.json",{cache:"no-store"});if(!r.ok)throw Error();const v=await r.json();toast(v.version===VERSION?t("You have the current version.","Установлена последняя версия."):t("New version "+v.version+" — download from GitHub.","Новая версия "+v.version+" — скачайте с GitHub."));}catch{toast(t("Update check unavailable offline.","Проверка недоступна без интернета."));}};
+window.addEventListener("beforeunload",()=>{if(dirty){try{localStorage.setItem("ledogorsk.world.v2",JSON.stringify(map));}catch{}}});
+new ResizeObserver(syncSize).observe(canvas);syncSize();R.reset(map);setTool("paint");language();
 })();

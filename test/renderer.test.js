@@ -1,0 +1,5 @@
+const test=require("node:test"),assert=require("node:assert/strict");
+global.World3D=require("../world-core");require("../renderer");
+function fakeCanvas(){let fills=0;const gradient={addColorStop(){}};const ctx={createLinearGradient(){return gradient},fillRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){fills++},stroke(){}};return {width:900,height:600,getContext(){return ctx},get fills(){return fills}};}
+test("renderer generates geometry, picks terrain, and supports 2D mode",()=>{const canvas=fakeCanvas(),r=new EditorRenderer(canvas),m=World3D.sample();r.reset(m);r.draw(m,null,null);assert.ok(canvas.fills>100);assert.ok(r.faces.some(f=>f.type==="object"));assert.notEqual(r.pick(450,300),null);r.mode="2d";r.yaw=0;r.draw(m,null,null);assert.notEqual(r.pick(450,300),null);});
+test("3D camera projects height and rotation",()=>{const r=new EditorRenderer(fakeCanvas());const a=r.project(4,0,4),b=r.project(4,2,4);assert.ok(b[1]<a[1]);r.yaw+=Math.PI/2;assert.notDeepEqual(a,r.project(4,0,4));});

@@ -1,41 +1,87 @@
 # Ledogorsk World Editor
 
-A lightweight, offline tile-map editor for independent game developers. This is an original, standalone open-source companion project to the Zombie Yard development effort, not the proprietary game editor or its assets.
+**Open-source 3D world-building toolkit · v0.6.0**
+
+An original, lightweight browser-based editor for independent game developers, with a standalone Rust CSV loader and an experimental Bevy 0.20.1 integration. No proprietary Zombie Yard source code or assets are included.
+
+![Actual isometric viewport rendering of the built-in example world](docs/preview.jpg)
 
 ## Quick start
 
-Open `index.html` in a modern desktop browser. No account, server, installation, or external JavaScript packages are required.
+1. Download or clone this repository.
+2. Open `index.html` in a modern desktop browser (Windows, Linux, or macOS).
+3. Load an example world or create an empty world. Use the left panels to paint, sculpt, import assets, and scatter objects.
+4. Export the project JSON and save it somewhere permanent. No server, user account, or JavaScript packages are required to run the editor.
 
-- Paint terrain with a mouse, touch, or keyboard.
-- Fill connected regions, undo and redo edits, and resize maps up to 128 × 128 tiles.
-- Import and export versioned JSON or export a coordinate-based CSV file.
-- Load the built-in example to explore the workflow.
+Controls: left mouse button edits, right-drag rotates, middle/Shift-drag pans, WASD pans, scroll zooms, Ctrl+Z undoes, Ctrl+Y redoes. 2D mode provides a straight overhead view. The object inspector edits coordinates, elevation offset, rotation, and scale. Russian and English UI are available.
 
-## Rust and Bevy integration
+## Current features
 
-The optional `rust-loader` crate has no dependencies and reads CSV exports into typed terrain tiles. Add the crate as a local path dependency in your Rust project:
+- Isometric 3D preview with orbit, pan, zoom, grid, and 2D editing.
+- Elevation brushes (raise, lower, smooth, flatten), seeded hills, terrain color palette, fill.
+- Built-in low-poly trees, pines, rocks, houses, cars and lamps; seeded vegetation scattering.
+- Import GLB and embedded-buffer glTF 2.0 triangle meshes, with basic transformed geometry preview.
+- Day/night, light intensity, fog and static rain/snow previews; wind controls particle slant.
+- Versioned JSON, backward-compatible v1 map import, classic CSV and elevation CSV.
+- Project autosave in browser storage, undo/redo, project resizing, and optional online version check.
+- Import local OpenStreetMap Overpass JSON containing way geometry. For example, export a small bounding box using Overpass Turbo and `out geom;`. Retain the imported attribution in derivative map data; exports based on OpenStreetMap may have ODbL obligations. See [OpenStreetMap attribution and license](https://www.openstreetmap.org/copyright).
+
+## Integration with Rust and Bevy
+
+Classic CSV exports (`x,y,tile`) still work with the dependency-free Rust loader in `rust-loader`. Elevation CSV uses `x,z,tile,height`. In v2 JSON, terrain and elevation arrays use row-major coordinates, with origin at the top left; object X/Z positions are grid units, Y is an offset above terrain, rotation is degrees, and scale is a multiplier.
+
+### Bevy 0.20.1 (experimental)
+
+Add the local crate:
 
 ```toml
 [dependencies]
-ledogorsk-map = { path = "path/to/ledogorsk-world-editor/rust-loader" }
+bevy = "0.20.1"
+ledogorsk-bevy = { path = "path/to/ledogorsk-world-editor/bevy-plugin" }
 ```
 
 ```rust
-let tiles = ledogorsk_map::parse_csv(&std::fs::read_to_string("tiles.csv")?)?;
-for tile in tiles {
-    let (x, z) = tile.world_xz(2.0);
-    // Spawn your own Bevy entity at (x, height, z), using tile.terrain.
+use bevy::prelude::*;
+use ledogorsk_bevy::LedogorskPlugin;
+
+fn main() {
+    App::new()
+        .add_plugins(DefaultPlugins)
+        .add_plugins(LedogorskPlugin::from_path("world.json", 1.0).expect("valid world"))
+        .run();
 }
 ```
 
-The loader is engine-independent; it does not itself spawn Bevy entities. JSON uses row-major tile order and grid origin (0, 0) at the top left. CSV has the header `x,y,tile`.
+Add a camera and lights to your app, or use the supplied viewing example:
+
+```sh
+cargo run --manifest-path bevy-plugin/Cargo.toml --example view_world -- /path/to/world.json
+```
+
+The plugin spawns elevated terrain columns and placeholder entities with identifying components; it is not a complete asset/material or weather importer. Replace placeholders with your game's own meshes and add renderer-specific features. The Bevy crate is experimental pending compilation/CI verification.
 
 ## Development and tests
 
-Run `node --test test/map.test.js` (Node.js 18+) for the map core and `cargo test --manifest-path rust-loader/Cargo.toml` for the Rust loader. The project is an initial release, with no claimed adoption or download metrics.
+```sh
+node --test test/*.test.js
+cargo test --manifest-path rust-loader/Cargo.toml
+cargo check --manifest-path bevy-plugin/Cargo.toml --all-targets
+```
 
-Suggestions and contributions are welcome. Keep proposals focused on reusable mapping tools that can benefit other independent game developers. No proprietary Zombie Yard source code, story, or game assets are included.
+Optional browser smoke test (install Playwright and Chromium first):
+
+```sh
+npm install --no-save --no-package-lock playwright
+npx playwright install chromium
+node tools/browser-smoke.cjs
+```
+
+GitHub Actions defines JavaScript, browser, Rust and Bevy checks. The project is in early development and does not claim download or adoption metrics.
+
+## Limitations and roadmap
+
+The preview uses a depth-sorted software renderer, not a GPU game-engine renderer. It is intended for light maps up to 128×128 tiles. Imported textures, animation, external glTF buffers, physically simulated weather, seamless terrain, large-world streaming, native installers and automatic installation of updates are not implemented yet. Local browser storage is best-effort; use JSON export as a backup. The online update checker only reports versions; download a new copy from GitHub to update.
 
 ## License
 
-MIT. See LICENSE.
+MIT (see LICENSE). The license covers the original editor code, not imported third-party assets or map data.
