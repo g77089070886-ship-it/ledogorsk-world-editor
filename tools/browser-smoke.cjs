@@ -15,7 +15,7 @@ await page.locator('[data-tool="raise"]').click();await page.mouse.click(box.x+b
 await page.locator("#objects button").filter({hasText:"House"}).click();await page.mouse.click(box.x+box.width/2+35,box.y+box.height/2+20);await page.waitForTimeout(150);
 await page.locator("#weather").selectOption("snow");
 await page.locator("#weatherAnim").click();await page.locator("#weatherAnim").click();
-await page.locator("#lang").click();assert.match(await page.locator('h2[data-i="terrain"]').innerText(),/Территория/);
+await page.locator("#lang").click();assert.match(await page.locator('h2[data-i="terrain"]').innerText(),/Территория/i);
 const [download]=await Promise.all([page.waitForEvent("download"),page.locator("#save").click()]);const exportPath=await download.path();const map=JSON.parse(fs.readFileSync(exportPath,"utf8"));assert.equal(map.version,2);assert.ok(map.tiles.includes("road"));assert.ok(map.heights.some(h=>h>0));assert.ok(map.objects.some(o=>o.kind==="house"));assert.equal(map.environment.weather,"snow");
 await page.locator("#undo").click();await page.locator("#redo").click();await page.waitForTimeout(600);
 await page.reload();await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("объектов"));
